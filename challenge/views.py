@@ -427,9 +427,6 @@ def start_lab(request, lab_image_name):
     container_name = _get_container_name(user_id, lab_image_name)
     domain = getattr(settings, 'LAB_DOMAIN', 'localhost')
     lab_host = f"{container_name}.{domain}".lower()
-    lab_url = f"http://{lab_host}/?" + urlencode(
-        {LAB_TOKEN_PARAM: make_launch_token(request.user, lab_host)}
-    )
 
     per_user_limit = getattr(settings, 'LABS_PER_USER_LIMIT', 3)
     
@@ -477,6 +474,10 @@ def start_lab(request, lab_image_name):
 
         container.reload()
         wait_for_health(container, remove_on_failure=created)
+        # Issued after provisioning so slow starts don't hand out an expired token
+        lab_url = f"http://{lab_host}/?" + urlencode(
+            {LAB_TOKEN_PARAM: make_launch_token(request.user, lab_host)}
+        )
         return JsonResponse({'status': 'created' if created else 'ready', 'url': lab_url})
 
     except Exception as e:
