@@ -52,3 +52,6 @@ traefik.yml
 .env.*
 *.sqlite3
 db.sqlite3
+
+# Per-install Django secret key
+.django_secret_key

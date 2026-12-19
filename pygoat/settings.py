@@ -11,6 +11,10 @@ https://docs.djangoproject.com/en/3.0/ref/settings/
 """
 
 import os
+import sys
+
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +24,43 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # See https://docs.djangoproject.com/en/3.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "lr66%-a!$km5ed@n5ug!tya5bv!0(yqwa1tn!q%0%3m2nh%oml"
+# Order: DJANGO_SECRET_KEY, then the per-install key file. Commands run
+# through manage.py (local development, the installer, docker-compose's
+# migration step) create the key file when it is missing; anything else,
+# such as gunicorn, refuses to start without a key.
+SECRET_KEY_FILE = os.environ.get(
+    "DJANGO_SECRET_KEY_FILE", os.path.join(BASE_DIR, ".django_secret_key")
+)
+
+
+def _load_secret_key():
+    key = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+    if key:
+        return key
+    try:
+        with open(SECRET_KEY_FILE) as f:
+            key = f.read().strip()
+    except FileNotFoundError:
+        key = ""
+    if key:
+        return key
+    if os.path.basename(sys.argv[0]) != "manage.py":
+        raise ImproperlyConfigured(
+            "Set DJANGO_SECRET_KEY or create %s (run any manage.py command, "
+            "e.g. 'python manage.py migrate', to generate one)." % SECRET_KEY_FILE
+        )
+    key = get_random_secret_key()
+    try:
+        fd = os.open(SECRET_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        with open(SECRET_KEY_FILE) as f:
+            return f.read().strip()
+    with os.fdopen(fd, "w") as f:
+        f.write(key)
+    return key
+
+
+SECRET_KEY = _load_secret_key()
 
 SENSITIVE_DATA = "FLAGTHATNEEDSTOBEFOUND"
 

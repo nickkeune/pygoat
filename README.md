@@ -105,6 +105,10 @@ If you face any issue while installation, kindly refer to the [documentation](ht
 3. Finally, run the development server `python3 manage.py runserver`.<br>
 4. The project will be available at <http://127.0.0.1:8000> 
 
+### Secret key
+
+PyGoat does not ship a Django `SECRET_KEY`. It reads `DJANGO_SECRET_KEY` from the environment, or else the `.django_secret_key` file in the project directory (path overridable with `DJANGO_SECRET_KEY_FILE`). Any `manage.py` command, `installer.sh` and Docker Compose generate that file with a random key on first run. Servers started without `manage.py` (for example `gunicorn` or Heroku) refuse to start until one of the two is set.
+
 ### Windows Notes
 
 - Use **Docker Desktop** with the **WSL2** backend. The labs are Linux containers, so they need it.

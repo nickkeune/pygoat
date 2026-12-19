@@ -1,6 +1,9 @@
 services:
   migration:
     build: .
+    # manage.py creates the per-install SECRET_KEY file (.django_secret_key in
+    # the mounted project directory) on first run; web reads the same file.
+    # Set DJANGO_SECRET_KEY to override it.
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py seed_scoring &&

@@ -15,3 +15,6 @@ bin
 # vscode
 .vscode/
 
+
+# Per-install Django secret key
+.django_secret_key

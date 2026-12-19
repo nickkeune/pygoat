@@ -1,6 +1,12 @@
+import os
+import subprocess
+import sys
+import tempfile
+
 from django.apps import apps
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.conf import settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from challenge.models import Lab
 
@@ -81,3 +87,45 @@ class LegacyIntegratedLabCleanupTests(TestCase):
     def test_removed_csrf_model_is_not_registered(self):
         model_names = {model.__name__ for model in apps.get_models()}
         self.assertNotIn("CSRF_user_tbl", model_names)
+
+
+class SecretKeyLoadingTests(SimpleTestCase):
+    def load_key(self, entrypoint, **env):
+        code = (
+            "import sys; sys.argv = [%r]; import pygoat.settings as s; print(s.SECRET_KEY)" % entrypoint
+        )
+        full_env = {k: v for k, v in os.environ.items() if k != "DJANGO_SECRET_KEY"}
+        full_env.update(env)
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=settings.BASE_DIR,
+            env=full_env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_refuses_to_start_without_key_outside_manage_py(self):
+        with tempfile.TemporaryDirectory() as d:
+            key_file = os.path.join(d, "key")
+            result = self.load_key("gunicorn", DJANGO_SECRET_KEY_FILE=key_file)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ImproperlyConfigured", result.stderr)
+            self.assertFalse(os.path.exists(key_file))
+
+    def test_env_var_takes_precedence(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = self.load_key(
+                "gunicorn", DJANGO_SECRET_KEY="from-env", DJANGO_SECRET_KEY_FILE=os.path.join(d, "key")
+            )
+            self.assertEqual(result.stdout.strip(), "from-env")
+
+    def test_manage_py_generates_a_unique_persistent_key_per_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            first_file, second_file = os.path.join(d, "a"), os.path.join(d, "b")
+            first = self.load_key("manage.py", DJANGO_SECRET_KEY_FILE=first_file).stdout.strip()
+            second = self.load_key("manage.py", DJANGO_SECRET_KEY_FILE=second_file).stdout.strip()
+            self.assertTrue(first)
+            self.assertNotEqual(first, second)
+            self.assertEqual(os.stat(first_file).st_mode & 0o777, 0o600)
+            again = self.load_key("gunicorn", DJANGO_SECRET_KEY_FILE=first_file).stdout.strip()
+            self.assertEqual(again, first)
