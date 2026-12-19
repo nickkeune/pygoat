@@ -6,6 +6,7 @@ subdomains. Instead, start_lab hands the owner a short-lived signed launch
 token for one lab host; /auth/verify/ exchanges it for a host-only cookie
 that is only valid for that same host.
 """
+
 import re
 
 from django.contrib.auth import get_user_model
