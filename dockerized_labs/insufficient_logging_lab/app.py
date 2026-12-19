@@ -8,7 +8,9 @@ app.secret_key = "your-secret-key-here"  # For flash messages
 
 # Set up basic logging (intentionally insufficient)
 logging.basicConfig(
-    filename="app.log", level=logging.INFO, format="%(asctime)s - %(message)s"
+    level=logging.INFO,
+    format="%(asctime)s - %(message)s",
+    handlers=[RotatingFileHandler("app.log", maxBytes=1_000_000, backupCount=3)],
 )
 
 # User database (in memory for demonstration)
@@ -18,11 +20,6 @@ users = {"admin": {"password": "secretpass123", "role": "admin", "failed_attempt
 MAX_LOGGED_VALUE_LENGTH = 100
 
 lab_logger = logging.getLogger("insufficient_logging_lab")
-lab_logger.setLevel(logging.INFO)
-lab_logger.propagate = False
-_lab_handler = RotatingFileHandler("app.log", maxBytes=1_000_000, backupCount=3)
-_lab_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
-lab_logger.addHandler(_lab_handler)
 
 
 def sanitize_for_log(value):
