@@ -132,11 +132,11 @@ def validate_coupon_application(order_id, coupon_code):
 
 ## Lab Features
 
-### Secure Mode Toggle
-The lab includes a "Secure Mode" feature that demonstrates proper implementation:
-- Toggle between vulnerable and secure modes
-- Compare behavior in both modes
-- Understand the difference in validation logic
+### Server-Side Coupon Rules
+`/apply_coupon` always enforces the coupon rules on the server:
+- A coupon code already applied to the order is rejected
+- The total discount is capped at `MAX_DISCOUNT_PERCENT` (30%)
+- The cart computes the discount from each applied code once
 
 ### Real-Time Feedback
 - Live cart total updates
@@ -150,7 +150,7 @@ The lab includes a "Secure Mode" feature that demonstrates proper implementation
 1. Start the application: `docker-compose up`
 2. Navigate to `http://localhost:5010`
 3. Follow the lab instructions
-4. Test both vulnerable and secure modes
+4. Confirm a repeated coupon is rejected
 
 ### Automated Testing
 ```bash
