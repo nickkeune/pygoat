@@ -10,12 +10,13 @@ from flask import (
     abort,
 )
 import hmac
+import os
 import secrets
 import uuid
 from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = "security_headers_secret_key_2024"
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(24)
 app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_HTTPONLY=True,
