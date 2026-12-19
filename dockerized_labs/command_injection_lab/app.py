@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request
 import ast
+import math
 import operator
 import subprocess
 import os
@@ -25,8 +26,8 @@ def _evaluate_node(node):
     if isinstance(node, ast.Expression):
         return _evaluate_node(node.body)
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        return node.value
-    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+        result = node.value
+    elif isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
         result = _BINARY_OPERATORS[type(node.op)](
             _evaluate_node(node.left), _evaluate_node(node.right)
         )
@@ -34,7 +35,7 @@ def _evaluate_node(node):
         result = _UNARY_OPERATORS[type(node.op)](_evaluate_node(node.operand))
     else:
         raise ValueError("Only numbers and + - * / operators are allowed")
-    if abs(result) > MAX_ABS_RESULT:
+    if not math.isfinite(result) or abs(result) > MAX_ABS_RESULT:
         raise ValueError("Result is too large")
     return result
 
