@@ -1,9 +1,16 @@
-from flask import Flask, render_template, request, make_response
-import pickle
+from flask import Flask, render_template, request
 import base64
+import binascii
+import hashlib
+import hmac
+import json
+import os
+import secrets
 from dataclasses import dataclass
 
 app = Flask(__name__)
+
+SECRET_KEY = (os.environ.get("LAB_SECRET_KEY") or secrets.token_hex(32)).encode()
 
 
 @dataclass
@@ -11,9 +18,38 @@ class User:
     username: str
     is_admin: bool = False
 
-    def __reduce__(self):
-        # Intentionally vulnerable __reduce__ method to match PyGoat
-        return (User, (self.username, self.is_admin))
+
+def _sign(payload: bytes) -> str:
+    return hmac.new(SECRET_KEY, payload, hashlib.sha256).hexdigest()
+
+
+def serialize_user(user: User) -> str:
+    payload = json.dumps(
+        {"username": user.username, "is_admin": user.is_admin}, sort_keys=True
+    )
+    token = {"data": payload, "signature": _sign(payload.encode())}
+    return base64.b64encode(json.dumps(token).encode()).decode()
+
+
+def deserialize_user(token: str) -> User:
+    try:
+        decoded = json.loads(base64.b64decode(token, validate=True).decode())
+        payload = decoded["data"]
+        signature = decoded["signature"]
+    except (binascii.Error, UnicodeDecodeError, ValueError, KeyError, TypeError):
+        raise ValueError("Invalid token")
+    if not isinstance(payload, str) or not isinstance(signature, str):
+        raise ValueError("Invalid token")
+    if not hmac.compare_digest(_sign(payload.encode()), signature):
+        raise ValueError("Invalid token")
+    data = json.loads(payload)
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("username"), str)
+        or not isinstance(data.get("is_admin"), bool)
+    ):
+        raise ValueError("Invalid token")
+    return User(username=data["username"], is_admin=data["is_admin"])
 
 
 @app.route("/")
@@ -26,32 +62,23 @@ def serialize_data():
     username = request.form.get("username", "guest")
     # Create regular user with admin=False
     user = User(username=username, is_admin=False)
-    # Match PyGoat's serialization format
-    serialized = base64.b64encode(pickle.dumps(user)).decode()
+    serialized = serialize_user(user)
     return render_template("result.html", serialized=serialized)
 
 
 @app.route("/deserialize", methods=["POST"])
 def deserialize_data():
+    serialized_data = request.form.get("serialized_data", "")
     try:
-        serialized_data = request.form.get("serialized_data", "")
-        decoded_data = base64.b64decode(serialized_data)
-        # Intentionally vulnerable deserialization, matching PyGoat
-        user = pickle.loads(decoded_data)
+        user = deserialize_user(serialized_data)
+    except ValueError:
+        return render_template("result.html", message="Invalid token")
 
-        if isinstance(user, User):
-            if user.is_admin:
-                message = f"Welcome Admin {user.username}! Here's the secret admin content: ADMIN_KEY_123"
-            else:
-                message = (
-                    f"Welcome {user.username}. Only admins can see the secret content."
-                )
-        else:
-            message = "Invalid user data"
-
-        return render_template("result.html", message=message)
-    except Exception as e:
-        return render_template("result.html", message=f"Error: {str(e)}")
+    if user.is_admin:
+        message = f"Welcome Admin {user.username}! Here's the secret admin content: ADMIN_KEY_123"
+    else:
+        message = f"Welcome {user.username}. Only admins can see the secret content."
+    return render_template("result.html", message=message)
 
 @app.route("/health")
 def health_check():

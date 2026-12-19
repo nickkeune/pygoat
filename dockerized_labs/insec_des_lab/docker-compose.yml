@@ -6,5 +6,5 @@ services:
     volumes:
       - .:/app
     environment:
-      - FLASK_ENV=development
+      - LAB_SECRET_KEY=${LAB_SECRET_KEY:-}
     restart: unless-stopped

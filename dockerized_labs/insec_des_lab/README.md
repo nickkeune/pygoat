@@ -1,20 +1,20 @@
 # Insecure Deserialization Lab
 
-A vulnerable web application demonstrating insecure deserialization vulnerabilities in Python using pickle.
+A web application explaining insecure deserialization vulnerabilities in Python's pickle module.
 
 ## Description
 
-This lab demonstrates the dangers of insecure deserialization by implementing a vulnerable user session mechanism that uses Python's pickle module. The application allows users to:
+This lab explains the dangers of insecure deserialization with Python's pickle module. Its user token is HMAC-signed JSON, so it is not exploitable via pickle. The application allows users to:
 
 1. Create a regular user account
 2. Receive a serialized token
 3. Submit the token for deserialization
-4. Exploit the vulnerability to gain admin access
+4. See that tampering with the token is rejected
 
 ## Features
 
-- Vulnerable pickle deserialization
-- Base64 encoded serialized data
+- HMAC-signed JSON user token (set `LAB_SECRET_KEY` to keep tokens valid across restarts)
+- Base64 encoded token
 - User role system (regular user vs admin)
 - Docker containerization
 - Light/Dark theme support
@@ -72,20 +72,9 @@ insec_des_lab/
 
 ## Vulnerability Details
 
-The lab uses Python's pickle module for serialization/deserialization of user data. The vulnerability exists because:
+The original lab sent a pickled `User` token to the client and passed it back to `pickle.loads()`. That let anyone flip `is_admin`, or send a pickle whose `__reduce__` runs arbitrary commands in the container.
 
-1. The application trusts user-provided serialized data
-2. Uses pickle.loads() without validation
-3. The User class has a vulnerable __reduce__ method
-
-## Exploitation Steps
-
-1. Create a regular user account
-2. Intercept the serialized token
-3. Decode the base64 token
-4. Modify the serialized data to set is_admin=True
-5. Re-encode the modified data
-6. Submit the modified token to gain admin access
+The lab now issues a base64 JSON token signed with HMAC-SHA256 (`LAB_SECRET_KEY`). `/deserialize` verifies the signature before parsing the JSON, so tampered or pickled tokens are rejected as invalid.
 
 ## Mitigation Strategies
 
