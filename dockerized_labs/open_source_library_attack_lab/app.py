@@ -1,5 +1,7 @@
-from flask import Flask, render_template, request, jsonify
+import os
 from datetime import datetime
+
+from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
@@ -101,6 +103,15 @@ INVESTIGATION_CLUES = [
 ]
 
 
+def get_json_body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
+def invalid_json_response():
+    return jsonify({"error": "Request body must be a JSON object"}), 400
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -137,7 +148,9 @@ def get_version_details(version):
 @app.route("/api/compare", methods=["POST"])
 def compare_versions():
     """Compare two versions side by side"""
-    data = request.get_json()
+    data = get_json_body()
+    if data is None:
+        return invalid_json_response()
     v1 = data.get("version1")
     v2 = data.get("version2")
 
@@ -180,7 +193,9 @@ def get_clues():
 @app.route("/api/investigation/mark-found", methods=["POST"])
 def mark_clue_found():
     """Mark a clue as found"""
-    data = request.get_json()
+    data = get_json_body()
+    if data is None:
+        return invalid_json_response()
     clue_id = data.get("clue_id")
 
     for clue in INVESTIGATION_CLUES:
@@ -209,7 +224,9 @@ def get_impact():
 @app.route("/api/scan", methods=["POST"])
 def scan_code():
     """Scan code for suspicious patterns"""
-    data = request.get_json()
+    data = get_json_body()
+    if data is None:
+        return invalid_json_response()
     code = data.get("code", "")
 
     suspicious_patterns = []
@@ -256,4 +273,8 @@ def health_check():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5022, debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=5022,
+        debug=os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes"),
+    )
