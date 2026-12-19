@@ -101,8 +101,8 @@ class SecureDeserialization:
                     <div id="prevention" class="tab-panel">
                                 <h4>Solution</h4>
                                 <p>This Lab consists of a Page that has some content only available to for the admin to see, How can we access that page as admin? How is our role defined?</p>
-                                <p>After creating User you will see that a serialized token is also generated with it, on decoding we realise it is pickle serialised and we can see some attributes, we have to change the attributes to access the admin content.</p>
-                                <p>Using online tools Try to flip the bit of the admin from ...admin\x94K\x00... to ...admin\x94K\x00...</p><br>
+                                <p>After creating User you will see that a token is also generated with it. In the original PyGoat lab this token was pickle serialised, so flipping the admin byte (or sending a malicious pickle) granted admin access or code execution.</p>
+                                <p>This lab now uses the secure pattern shown here: the token is JSON signed with an HMAC, so any change to <code>is_admin</code> fails the signature check.</p><br>
 
                                 <h4>Critical Rules:</h4>
                                 <li>Never use pickle.loads() with untrusted data (can execute arbitrary code).</li>
