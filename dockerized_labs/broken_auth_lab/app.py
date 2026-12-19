@@ -8,12 +8,17 @@ from flask import (
     flash,
 )
 import hashlib
-import json
-from datetime import datetime, timedelta
-import base64
+import os
+import secrets
+import time
+from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = "your-secret-key-here"  # Vulnerable: Hardcoded secret key
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+
+SESSION_COOKIE_NAME = "session"
+SESSION_TTL_SECONDS = 12 * 60 * 60
+REMEMBER_ME_TTL_SECONDS = 30 * 24 * 60 * 60
 
 # Vulnerable: Storing user data in memory
 users = {
@@ -31,6 +36,40 @@ users = {
 
 # Vulnerable: Storing reset tokens in memory
 password_reset_tokens = {}
+
+# token -> {"username": str, "expires_at": float}
+sessions = {}
+
+
+def create_session(username, ttl):
+    token = secrets.token_urlsafe(32)
+    sessions[token] = {"username": username, "expires_at": time.time() + ttl}
+    return token
+
+
+def get_session_user(token):
+    if not token:
+        return None
+    session_data = sessions.get(token)
+    if not session_data:
+        return None
+    if session_data["expires_at"] < time.time():
+        sessions.pop(token, None)
+        return None
+    username = session_data["username"]
+    if username not in users:
+        return None
+    return username
+
+
+def is_secure_request():
+    forced = os.environ.get("SESSION_COOKIE_SECURE")
+    if forced is not None:
+        return forced.lower() in ("1", "true", "yes")
+    return (
+        request.is_secure
+        or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
+    )
 
 
 @app.route("/")
@@ -54,16 +93,16 @@ def login():
     ):  # Vulnerable: Plain text password comparison
         response = make_response(redirect(url_for("dashboard")))
 
-        # Vulnerable: Insecure session management
-        session_token = base64.b64encode(
-            f"{username}:{datetime.now()}".encode()
-        ).decode()
-
-        if remember_me:
-            # Vulnerable: Insecure "Remember Me" implementation
-            response.set_cookie("session", session_token, max_age=30 * 24 * 60 * 60)
-        else:
-            response.set_cookie("session", session_token)
+        ttl = REMEMBER_ME_TTL_SECONDS if remember_me else SESSION_TTL_SECONDS
+        session_token = create_session(username, ttl)
+        response.set_cookie(
+            SESSION_COOKIE_NAME,
+            session_token,
+            max_age=ttl if remember_me else None,
+            httponly=True,
+            secure=is_secure_request(),
+            samesite="Lax",
+        )
 
         return response
 
@@ -121,23 +160,29 @@ def reset_form(token):
 
 @app.route("/dashboard")
 def dashboard():
-    session_token = request.cookies.get("session")
-    if not session_token:
+    username = get_session_user(request.cookies.get(SESSION_COOKIE_NAME))
+    if not username:
         return redirect(url_for("lab"))
 
-    try:
-        # Vulnerable: Insecure session validation
-        username = base64.b64decode(session_token).decode().split(":")[0]
-        if username in users:
-            return render_template(
-                "dashboard.html",
-                username=username,
-                role=users[username]["role"],
-                email=users[username]["email"],
-            )
-    except:
-        pass
-    return redirect(url_for("lab"))
+    return render_template(
+        "dashboard.html",
+        username=username,
+        role=users[username]["role"],
+        email=users[username]["email"],
+    )
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    sessions.pop(request.cookies.get(SESSION_COOKIE_NAME), None)
+    response = make_response(redirect(url_for("lab")))
+    response.delete_cookie(
+        SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=is_secure_request(),
+        samesite="Lax",
+    )
+    return response
 
 @app.route("/health")
 def health_check():
