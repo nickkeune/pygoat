@@ -257,4 +257,5 @@ def health_check():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5021, debug=True)
+    debug = os.environ.get("LAB_DEBUG", "").lower() in ("1", "true", "yes")
+    app.run(host="0.0.0.0", port=5021, debug=debug)
