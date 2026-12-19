@@ -127,52 +127,102 @@ def verify_otp():
     return render_template("lab1.html", otp_form=True)
 
 
-# Lab 2: Admin Panel with Account Lockout
+# Lab 2: Admin Panel with progressive login throttling
+LAB2_FREE_ATTEMPTS = 3
+LAB2_BASE_DELAY_SECONDS = 1
+LAB2_MAX_DELAY_SECONDS = 60
+LAB2_FAILURE_WINDOW = timedelta(minutes=15)
+LAB2_MAX_TRACKED_KEYS = 10000
+LAB2_GENERIC_ERROR = "Invalid username or password. If you have made several attempts, wait a moment and try again."
+lab2_failed_logins = {}
+lab2_dummy_hash = PasswordHasher().hash(uuid.uuid4().hex)
+
+
+def _lab2_throttle_key(username):
+    return (request.remote_addr or "", username)
+
+
+def _lab2_prune_failures(now):
+    if len(lab2_failed_logins) < LAB2_MAX_TRACKED_KEYS:
+        return
+    for key, entry in list(lab2_failed_logins.items()):
+        if now - entry["last_failure"] > LAB2_FAILURE_WINDOW:
+            del lab2_failed_logins[key]
+    while len(lab2_failed_logins) >= LAB2_MAX_TRACKED_KEYS:
+        lab2_failed_logins.pop(next(iter(lab2_failed_logins)))
+
+
+def _lab2_is_throttled(key, now):
+    entry = lab2_failed_logins.get(key)
+    if not entry:
+        return False
+    if now - entry["last_failure"] > LAB2_FAILURE_WINDOW:
+        del lab2_failed_logins[key]
+        return False
+    return now < entry["next_allowed"]
+
+
+def _lab2_record_failure(key, now):
+    _lab2_prune_failures(now)
+    entry = lab2_failed_logins.get(key)
+    if not entry or now - entry["last_failure"] > LAB2_FAILURE_WINDOW:
+        entry = {"count": 0}
+    entry["count"] += 1
+    entry["last_failure"] = now
+    excess = entry["count"] - LAB2_FREE_ATTEMPTS
+    delay = 0
+    if excess > 0:
+        delay = min(LAB2_BASE_DELAY_SECONDS * 2 ** (excess - 1), LAB2_MAX_DELAY_SECONDS)
+    entry["next_allowed"] = now + timedelta(seconds=delay)
+    lab2_failed_logins[key] = entry
+
+
+def _lab2_failure_response():
+    return render_template(
+        "lab2.html", success=False, failure=True, error=LAB2_GENERIC_ERROR
+    )
+
+
 @app.route("/lab2", methods=["GET", "POST"])
 def lab2():
     if request.method == "POST":
-        username = request.form.get("username")
-        password = request.form.get("password")
+        username = request.form.get("username") or ""
+        password = request.form.get("password") or ""
+        key = _lab2_throttle_key(username)
+        now = datetime.now()
+
+        # Throttle per client and account, identically for known and unknown
+        # usernames, so failures from one client cannot lock out others.
+        if _lab2_is_throttled(key, now):
+            return _lab2_failure_response()
+
         try:
             user = Admin.query.filter_by(username=username).first()
-            if not user:
-                # Vulnerable: Username enumeration through different error message
-                return render_template(
-                    "lab2.html", success=False, failure=True, error="Invalid username"
-                )
+        except Exception:
+            user = None
 
-            if user.is_locked and user.lockout_cooldown > datetime.now():
-                # Vulnerable: Confirms account exists through lockout message
-                return render_template("lab2.html", is_locked=True)
+        # Always run one Argon2 verification so unknown usernames take the
+        # same time as wrong passwords.
+        ph = PasswordHasher()
+        try:
+            ph.verify(user.password if user else lab2_dummy_hash, password)
+            verified = user is not None
+        except Exception:
+            verified = False
 
-            try:
-                ph = PasswordHasher()
-                ph.verify(user.password, password)
-                if user.is_locked and user.lockout_cooldown < datetime.now():
-                    user.is_locked = False
-                    user.last_login = datetime.now()
-                    user.fail_attempts = 0
-                    db.session.commit()
-                return render_template("lab2.html", user=user, success=True)
-            except:
-                fail_attempts = user.fail_attempts + 1
-                if fail_attempts == 5:
-                    user.is_active = False
-                    user.fail_attempts = 0
-                    user.is_locked = True
-                    user.lockout_cooldown = datetime.now() + timedelta(minutes=1440)
-                    db.session.commit()
-                    return render_template(
-                        "lab2.html", success=False, failure=True, is_locked=True
-                    )
-                user.fail_attempts = fail_attempts
-                db.session.commit()
-                # Vulnerable: Password-specific error message
-                return render_template(
-                    "lab2.html", success=False, failure=True, error="Invalid password"
-                )
-        except Exception as e:
-            return render_template("lab2.html", success=False, failure=True)
+        if not verified:
+            _lab2_record_failure(key, now)
+            return _lab2_failure_response()
+
+        lab2_failed_logins.pop(key, None)
+        try:
+            user.is_locked = False
+            user.fail_attempts = 0
+            user.last_login = now
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        return render_template("lab2.html", user=user, success=True)
     return render_template("lab2.html")
 
 
