@@ -1,8 +1,10 @@
 from flask import Flask, render_template, request, session, redirect, url_for, jsonify
+import os
+import secrets
 import uuid
 
 app = Flask(__name__)
-app.secret_key = "business_logic_secret_key_2024"
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
 PRODUCTS = [
     {"id": 1, "name": "Smartphone", "price": 500, "image": "📱"},
@@ -22,6 +24,23 @@ COUPONS = {
         "min_amount": 500,
     },
 }
+
+
+PRODUCTS_BY_ID = {p["id"]: p for p in PRODUCTS}
+
+
+def get_cart_items():
+    """Build cart items from server-side product data; only id and quantity come from the session"""
+    items = []
+    for entry in session.get("cart", []):
+        if not isinstance(entry, dict):
+            continue
+        product = PRODUCTS_BY_ID.get(entry.get("id"))
+        quantity = entry.get("quantity")
+        if product is None or type(quantity) is not int or quantity < 1:
+            continue
+        items.append({**product, "quantity": quantity})
+    return items
 
 
 def init_session():
@@ -52,23 +71,16 @@ def store():
 def add_to_cart(product_id):
     init_session()
 
-    product = next((p for p in PRODUCTS if p["id"] == product_id), None)
-    if product:
-        cart_item = next(
-            (item for item in session["cart"] if item["id"] == product_id), None
-        )
+    if product_id in PRODUCTS_BY_ID:
+        cart = [
+            {"id": item["id"], "quantity": item["quantity"]} for item in get_cart_items()
+        ]
+        cart_item = next((item for item in cart if item["id"] == product_id), None)
         if cart_item:
             cart_item["quantity"] += 1
         else:
-            session["cart"].append(
-                {
-                    "id": product["id"],
-                    "name": product["name"],
-                    "price": product["price"],
-                    "image": product["image"],
-                    "quantity": 1,
-                }
-            )
+            cart.append({"id": product_id, "quantity": 1})
+        session["cart"] = cart
         session.modified = True
 
     return redirect(url_for("cart"))
@@ -78,7 +90,8 @@ def add_to_cart(product_id):
 def cart():
     init_session()
 
-    cart_total = sum(item["price"] * item["quantity"] for item in session["cart"])
+    cart_items = get_cart_items()
+    cart_total = sum(item["price"] * item["quantity"] for item in cart_items)
 
     discount_amount = 0
     for coupon_code in session["applied_coupons"]:
@@ -91,7 +104,7 @@ def cart():
 
     return render_template(
         "cart.html",
-        cart=session["cart"],
+        cart=cart_items,
         cart_total=cart_total,
         discount_amount=discount_amount,
         final_total=final_total,
