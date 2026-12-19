@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, jsonify
 import os
+import secrets
 import traceback
 import jwt
 from datetime import datetime, timedelta
@@ -10,7 +11,7 @@ app.debug = os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
 SENSITIVE_DATA = {
     "database_url": os.environ.get("DATABASE_URL", ""),
     "api_key": os.environ.get("API_KEY", ""),
-    "secret_key": os.environ.get("SECRET_KEY", ""),
+    "secret_key": os.environ.get("SECRET_KEY") or secrets.token_hex(16),
 }
 
 
