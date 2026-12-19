@@ -3,13 +3,21 @@ import os
 import threading
 import time
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import docker
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
 from challenge.models import Challenge, Lab, UserChallenge
-from challenge.views import _ensure_image_built, _resolve_build_path, _user_lab_lock, wait_for_health
+from challenge.lab_auth import LAB_TOKEN_PARAM, user_from_launch_token
+from challenge.views import (
+    LAB_OWNER_LABEL,
+    _ensure_image_built,
+    _resolve_build_path,
+    _user_lab_lock,
+    wait_for_health,
+)
 
 
 class DoItFastDockerTests(TestCase):
@@ -183,14 +191,14 @@ class LabContainerTests(TestCase):
         held = threading.Event()
 
         def first():
-            with _user_lab_lock("dave"):
+            with _user_lab_lock(42):
                 held.set()
                 time.sleep(0.3)
                 order.append("first-done")
 
         def second():
             held.wait()
-            with _user_lab_lock("dave"):
+            with _user_lab_lock(42):
                 order.append("second-in")
 
         threads = [threading.Thread(target=first), threading.Thread(target=second)]
@@ -201,23 +209,25 @@ class LabContainerTests(TestCase):
         self.assertEqual(order, ["first-done", "second-in"])
 
 
-@override_settings(LABS_PER_USER_LIMIT=1)
+@override_settings(LABS_PER_USER_LIMIT=1, LAB_TRAEFIK_CONTAINER="")
 class LabQuotaTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("carol", password="pw")
         self.client.force_login(self.user)
         Lab.objects.create(name="xss_lab", build_location="dockerized_labs/xss_lab", port=5006)
 
-    def _container(self, name, status):
+    def _container(self, lab, status, owner=None):
+        owner = self.user if owner is None else owner
         c = MagicMock()
-        c.name, c.status = name, status
+        c.name, c.status = f"lab-u{owner.pk}-{lab}", status
+        c.labels = {LAB_OWNER_LABEL: str(owner.pk)}
         return c
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")
     def test_stopped_labs_do_not_count_toward_limit(self, get_client, _traefik):
         client = get_client.return_value
-        client.containers.list.return_value = [self._container("lab-carol-sql_injection_lab", "exited")]
+        client.containers.list.return_value = [self._container("sql_injection_lab", "exited")]
         client.containers.get.side_effect = docker.errors.NotFound("x")
         new = client.containers.create.return_value
         new.attrs = {"State": {"Health": {"Status": "healthy"}}}
@@ -231,7 +241,7 @@ class LabQuotaTests(TestCase):
     def test_restarted_lab_failing_health_is_not_deleted(self, get_client, _traefik):
         client = get_client.return_value
         client.containers.list.return_value = []
-        existing = self._container("lab-carol-xss_lab", "exited")
+        existing = self._container("xss_lab", "exited")
         existing.attrs = {"State": {"Health": {"Status": "unhealthy"}}}
         client.containers.get.return_value = existing
         resp = self.client.get("/challenge/start-lab/xss_lab/")
@@ -245,6 +255,96 @@ class LabQuotaTests(TestCase):
     @patch("challenge.views.get_docker_client")
     def test_running_labs_count_toward_limit(self, get_client, _traefik):
         get_client.return_value.containers.list.return_value = [
-            self._container("lab-carol-sql_injection_lab", "running")
+            self._container("sql_injection_lab", "running")
         ]
+        get_client.return_value.containers.get.side_effect = docker.errors.NotFound("x")
         self.assertEqual(self.client.get("/challenge/start-lab/xss_lab/").status_code, 429)
+
+
+@override_settings(LAB_DOMAIN="lvh.me", LAB_TRAEFIK_CONTAINER="traefik_proxy")
+class LabTenantIsolationTests(TestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user("alice", password="pw")
+        self.lookalike = User.objects.create_user("al.ice", password="pw")
+        Lab.objects.create(name="xss_lab", build_location="dockerized_labs/xss_lab", port=5006)
+
+    def _container(self, owner, lab="xss_lab", status="running"):
+        c = MagicMock()
+        c.name, c.status = f"lab-u{owner.pk}-{lab}", status
+        c.labels = {LAB_OWNER_LABEL: str(owner.pk)}
+        return c
+
+    def _client(self, get_client):
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.networks.get.side_effect = docker.errors.NotFound("x")
+        new = client.containers.create.return_value
+        new.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        return client
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_lab_runs_on_private_user_network_with_owner_label(self, get_client, _traefik):
+        client = self._client(get_client)
+        traefik = MagicMock(attrs={"NetworkSettings": {"Networks": {"my_network": {}}}})
+        client.containers.get.side_effect = (
+            lambda name: traefik if name == "traefik_proxy" else (_ for _ in ()).throw(docker.errors.NotFound("x"))
+        )
+        self.client.force_login(self.alice)
+        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+        net_name = f"pygoat-lab-u{self.alice.pk}"
+        client.networks.create.assert_called_once()
+        self.assertEqual(client.networks.create.call_args.args[0], net_name)
+        client.networks.create.return_value.connect.assert_called_once_with(traefik)
+
+        kwargs = client.containers.create.call_args.kwargs
+        self.assertEqual(kwargs["name"], f"lab-u{self.alice.pk}-xss_lab")
+        self.assertEqual(kwargs["network"], net_name)
+        self.assertNotEqual(kwargs["network"], "my_network")
+        self.assertEqual(kwargs["cap_drop"], ["ALL"])
+        self.assertIn("no-new-privileges:true", kwargs["security_opt"])
+        self.assertTrue(kwargs["pids_limit"])
+        self.assertEqual(kwargs["labels"][LAB_OWNER_LABEL], str(self.alice.pk))
+        self.assertEqual(kwargs["labels"]["traefik.docker.network"], net_name)
+
+        url = resp.json()["url"]
+        host = f"lab-u{self.alice.pk}-xss_lab.lvh.me"
+        self.assertTrue(url.startswith(f"http://{host}/?{LAB_TOKEN_PARAM}="))
+        token = parse_qs(urlsplit(url).query)[LAB_TOKEN_PARAM][0]
+        self.assertEqual(user_from_launch_token(token, host), self.alice)
+
+    @patch("challenge.views.get_docker_client")
+    def test_containers_are_filtered_by_owner_label(self, get_client):
+        client = get_client.return_value
+        client.containers.list.return_value = [self._container(self.alice)]
+        self.client.force_login(self.lookalike)
+        self.assertEqual(self.client.get("/challenge/list-labs/").json()["labs"], [])
+        self.assertEqual(
+            client.containers.list.call_args.kwargs["filters"],
+            {"label": f"{LAB_OWNER_LABEL}={self.lookalike.pk}"},
+        )
+
+    @patch("challenge.views.get_docker_client")
+    def test_lookalike_user_cannot_stop_other_users_lab(self, get_client):
+        alice_lab = self._container(self.alice)
+        get_client.return_value.containers.list.return_value = [alice_lab]
+        self.client.force_login(self.lookalike)
+        self.assertEqual(self.client.get("/challenge/stop-lab/xss_lab/").status_code, 404)
+        self.client.get("/challenge/stop-labs/")
+        alice_lab.stop.assert_not_called()
+        alice_lab.remove.assert_not_called()
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_container_with_foreign_owner_label_is_not_reused(self, get_client, _traefik):
+        client = get_client.return_value
+        squatter = self._container(self.alice)
+        squatter.labels = {LAB_OWNER_LABEL: str(self.lookalike.pk)}
+        client.containers.get.return_value = squatter
+        self.client.force_login(self.alice)
+        self.assertEqual(self.client.get("/challenge/start-lab/xss_lab/").status_code, 409)
+        squatter.start.assert_not_called()
+        client.containers.create.assert_not_called()

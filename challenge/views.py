@@ -2,6 +2,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.generic import View
 from .models import Challenge, UserChallenge, Lab
+from .lab_auth import LAB_TOKEN_PARAM, make_launch_token
 from scoring.services import start_tracking, complete_tracking
 import docker
 
@@ -20,6 +21,7 @@ from contextlib import contextmanager
 import re
 from django.conf import settings
 import time
+from urllib.parse import urlencode
 import requests
 
 # Create your views here.
@@ -198,18 +200,34 @@ class DoItFast(View):
             }
         )
 
-def _sanitize_username(username: str) -> str:
-    return "".join(ch for ch in username if ch.isalnum() or ch in "-_")
-
-
 def _sanitize_image_name(name: str) -> str:
     return "".join(ch for ch in name if ch.isalnum() or ch in "-_")
 
 
-def _get_container_name(username: str, lab_image_name: str) -> str:
-    safe_username = _sanitize_username(username)
-    safe_image = _sanitize_image_name(lab_image_name)
-    return f"lab-{safe_username}-{safe_image}"
+# Lab containers are keyed on the immutable numeric user id (never the
+# username, whose look-alikes such as "al.ice" would collide with "alice")
+# and carry it as a label that is checked before any container is used.
+LAB_OWNER_LABEL = "pygoat.owner_id"
+
+
+def _get_container_prefix(user_id: int) -> str:
+    return f"lab-u{int(user_id)}-"
+
+
+def _get_container_name(user_id: int, lab_image_name: str) -> str:
+    return f"{_get_container_prefix(user_id)}{_sanitize_image_name(lab_image_name)}"
+
+
+def _get_lab_network_name(user_id: int) -> str:
+    return f"pygoat-lab-u{int(user_id)}"
+
+
+def _is_owned_by(container, user_id: int) -> bool:
+    labels = container.labels if isinstance(container.labels, dict) else {}
+    return (
+        container.name.startswith(_get_container_prefix(user_id))
+        and labels.get(LAB_OWNER_LABEL) == str(int(user_id))
+    )
 
 
 def _get_lab_config(lab_image_name: str) -> dict:
@@ -283,7 +301,7 @@ def _get_container_or_none(client, container_id: str):
 
 
 @contextmanager
-def _user_lab_lock(username: str):
+def _user_lab_lock(user_id: int):
     """
     Serialize the quota check and container creation for one user across
     gunicorn workers/threads, so parallel requests can't exceed the limit.
@@ -292,7 +310,7 @@ def _user_lab_lock(username: str):
     if fcntl is None:
         yield
         return
-    path = os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_sanitize_username(username)}.lock")
+    path = os.path.join(tempfile.gettempdir(), f"pygoat-lab-u{int(user_id)}.lock")
     with open(path, "w") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
@@ -301,11 +319,54 @@ def _user_lab_lock(username: str):
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
-def _get_user_containers(client, username: str):
-    safe_username = _sanitize_username(username)
-    container_prefix = f"lab-{safe_username}-"
-    containers = client.containers.list(all=True)
-    return [c for c in containers if c.name.startswith(container_prefix)]
+def _get_user_containers(client, user_id: int):
+    containers = client.containers.list(
+        all=True, filters={"label": f"{LAB_OWNER_LABEL}={int(user_id)}"}
+    )
+    return [c for c in containers if _is_owned_by(c, user_id)]
+
+
+def _ensure_lab_network(client, user_id: int):
+    """
+    Return the user's private lab network, creating it if needed and making
+    sure the Traefik container is attached. Only that user's labs and Traefik
+    join it, so labs can't reach other users' labs or the web app directly.
+    """
+    name = _get_lab_network_name(user_id)
+    try:
+        network = client.networks.get(name)
+    except docker.errors.NotFound:
+        network = client.networks.create(
+            name, driver="bridge", labels={LAB_OWNER_LABEL: str(int(user_id))}
+        )
+
+    traefik_name = getattr(settings, "LAB_TRAEFIK_CONTAINER", "traefik_proxy")
+    if traefik_name:
+        traefik = client.containers.get(traefik_name)
+        if name not in traefik.attrs.get("NetworkSettings", {}).get("Networks", {}):
+            try:
+                network.connect(traefik)
+            except docker.errors.APIError:
+                # A parallel request may have connected it meanwhile
+                traefik.reload()
+                if name not in traefik.attrs.get("NetworkSettings", {}).get("Networks", {}):
+                    raise
+    return name
+
+
+def _remove_lab_network_if_unused(client, user_id: int):
+    if _get_user_containers(client, user_id):
+        return
+    try:
+        network = client.networks.get(_get_lab_network_name(user_id))
+        network.reload()
+        for container_id in (network.attrs.get("Containers") or {}):
+            network.disconnect(container_id, force=True)
+        network.remove()
+    except docker.errors.NotFound:
+        pass
+    except docker.errors.APIError as e:
+        print(f"Could not remove lab network for user {user_id}: {e}")
 
 def _discard_container(container, remove):
     if remove:
@@ -357,11 +418,14 @@ def start_lab(request, lab_image_name):
     if client is None:
         return JsonResponse({'status': 'error', 'message': 'Docker daemon unavailable'}, status=503)
 
-    username = request.user.username
+    user_id = request.user.pk
     safe_image = _sanitize_image_name(lab_image_name)
-    container_name = _get_container_name(username, lab_image_name)
+    container_name = _get_container_name(user_id, lab_image_name)
     domain = getattr(settings, 'LAB_DOMAIN', 'localhost')
-    lab_url = f"http://{container_name}.{domain}"
+    lab_host = f"{container_name}.{domain}".lower()
+    lab_url = f"http://{lab_host}/?" + urlencode(
+        {LAB_TOKEN_PARAM: make_launch_token(request.user, lab_host)}
+    )
 
     per_user_limit = getattr(settings, 'LABS_PER_USER_LIMIT', 3)
     
@@ -375,18 +439,22 @@ def start_lab(request, lab_image_name):
 
     try:
         container = _get_container_or_none(client, container_name)
+        if container is not None and not _is_owned_by(container, user_id):
+            return JsonResponse({'status': 'error', 'message': 'Lab container name conflict'}, status=409)
         if container is None:
             # Can take minutes; done before taking the per-user lock
             _ensure_image_built(client, safe_image, build_location)
 
         created = False
-        with _user_lab_lock(username):
+        with _user_lab_lock(user_id):
             # Re-read: a parallel request may have created/started it meanwhile
             container = _get_container_or_none(client, container_name)
+            if container is not None and not _is_owned_by(container, user_id):
+                return JsonResponse({'status': 'error', 'message': 'Lab container name conflict'}, status=409)
             if container is None or container.status != 'running':
                 try:
                     running_others = [
-                        c for c in _get_user_containers(client, username)
+                        c for c in _get_user_containers(client, user_id)
                         if c.name != container_name and c.status == 'running'
                     ]
                 except Exception:
@@ -394,8 +462,11 @@ def start_lab(request, lab_image_name):
                 if len(running_others) >= per_user_limit:
                     return JsonResponse({'status': 'error', 'message': f'Per-user lab limit reached ({per_user_limit})'}, status=429)
 
+            network_name = _ensure_lab_network(client, user_id)
             if container is None:
-                container = _create_lab_container(client, safe_image, container_name, domain, lab_port)
+                container = _create_lab_container(
+                    client, safe_image, container_name, domain, lab_port, user_id, network_name
+                )
                 created = True
             elif container.status != 'running':
                 container.start()
@@ -408,9 +479,11 @@ def start_lab(request, lab_image_name):
         return JsonResponse({'status': 'error', 'message': str(e)}, status=500)
 
 
-def _create_lab_container(client, image, container_name, domain, lab_port):
+def _create_lab_container(client, image, container_name, domain, lab_port, user_id, network_name):
     labels = {
+        LAB_OWNER_LABEL: str(int(user_id)),
         "traefik.enable": "true",
+        "traefik.docker.network": network_name,
         f"traefik.http.routers.{container_name}.rule": f"Host(`{container_name}.{domain}`)",
         f"traefik.http.services.{container_name}.loadbalancer.server.port": lab_port,
     }
@@ -444,8 +517,11 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
         name=container_name,
         detach=True,
         labels=labels,
-        network=getattr(settings, "DOCKER_NETWORK", "my_network"),
+        network=network_name,
         mem_limit="512m",
+        pids_limit=256,
+        cap_drop=["ALL"],
+        security_opt=["no-new-privileges:true"],
         healthcheck=healthcheck,
     )
     _copy_common_css(container)
@@ -457,13 +533,13 @@ def stop_user_labs(request):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)
     
-    username = request.user.username
+    user_id = request.user.pk
     client = get_docker_client()
     if client is None:
         return JsonResponse({'status': 'error', 'message': 'Docker daemon unavailable'}, status=503)
 
     try:
-        user_containers = _get_user_containers(client, username)
+        user_containers = _get_user_containers(client, user_id)
         
         stopped_count = 0
         for container in user_containers:
@@ -474,6 +550,8 @@ def stop_user_labs(request):
                 stopped_count += 1
             except Exception as e:
                 print(f"Error stopping container {container.name}: {e}")
+        with _user_lab_lock(user_id):
+            _remove_lab_network_if_unused(client, user_id)
         
         return JsonResponse({
             'status': 'success', 
@@ -489,13 +567,13 @@ def list_user_labs(request):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)
 
-    username = request.user.username
+    user_id = request.user.pk
     client = get_docker_client()
     if client is None:
         return JsonResponse({'status': 'error', 'message': 'Docker daemon unavailable'}, status=503)
 
     try:
-        user_containers = _get_user_containers(client, username)
+        user_containers = _get_user_containers(client, user_id)
         labs = []
         for c in user_containers:
             labs.append({
@@ -511,21 +589,23 @@ def stop_lab(request, lab_image_name):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)
 
-    username = request.user.username
-    container_name = _get_container_name(username, lab_image_name)
+    user_id = request.user.pk
+    container_name = _get_container_name(user_id, lab_image_name)
 
     client = get_docker_client()
     if client is None:
         return JsonResponse({'status': 'error', 'message': 'Docker daemon unavailable'}, status=503)
 
     try:
-        user_containers = _get_user_containers(client, username)
+        user_containers = _get_user_containers(client, user_id)
         container = next((c for c in user_containers if c.name == container_name), None)
         if container is None:
             return JsonResponse({'status': 'error', 'message': 'Lab container not found'}, status=404)
         if container.status == 'running':
             container.stop()
         container.remove()
+        with _user_lab_lock(user_id):
+            _remove_lab_network_if_unused(client, user_id)
         return JsonResponse({'status': 'success', 'message': f'Stopped {lab_image_name}'})
     except docker.errors.NotFound:
         return JsonResponse({'status': 'error', 'message': 'Lab container not found'}, status=404)

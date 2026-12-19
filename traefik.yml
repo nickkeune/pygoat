@@ -1,5 +1,14 @@
-api:
-  insecure: true
+# The API/dashboard stays disabled: Traefik joins every user's lab network,
+# so anything it listens on is reachable from lab containers.
+entryPoints:
+  web:
+    address: ":80"
+    asDefault: true
+  ping:
+    address: ":8082"
+
+ping:
+  entryPoint: ping
 
 providers:
   docker:

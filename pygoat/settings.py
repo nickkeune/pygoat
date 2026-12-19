@@ -183,24 +183,25 @@ CSRF_TRUSTED_ORIGINS = [
     "http://172.16.189.10",
     "http://lvh.me:8000",
     "http://lvh.me",
-    "http://*.lvh.me",
 ]
 
+# Traefik's ping endpoint; its API/dashboard is disabled (see traefik.yml)
 TRAEFIK_URLS = [
-    'http://localhost:8080/api/http/routers',     
-    'http://traefik_proxy:8080/api/http/routers',
+    'http://localhost:8082/ping',
+    'http://traefik_proxy:8082/ping',
 ]
 
 LAB_DOMAIN = os.environ.get("LAB_DOMAIN", "localhost")
 # DOCKER_NETWORK = "my_network"
 # LABS_PER_USER_LIMIT = 3
 
-# Per-user lab isolation via Traefik ForwardAuth (see traefik_auth_verify).
-# Needs the session cookie shared with lab subdomains, so set all three
-# together, e.g. LAB_DOMAIN=lvh.me, LAB_COOKIE_DOMAIN=.lvh.me,
-# LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/ (see docker-compose.yml).
+# Per-user lab isolation via Traefik ForwardAuth (see traefik_auth_verify),
+# e.g. LAB_DOMAIN=lvh.me, LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/
+# (see docker-compose.yml). Labs authenticate with their own lab-scoped
+# cookie (challenge/lab_auth.py); the session and CSRF cookies stay host-only
+# so the intentionally vulnerable lab subdomains never receive them.
 LAB_FORWARD_AUTH_URL = os.environ.get("LAB_FORWARD_AUTH_URL", "")
-SESSION_COOKIE_DOMAIN = os.environ.get("LAB_COOKIE_DOMAIN") or None
-CSRF_COOKIE_DOMAIN = SESSION_COOKIE_DOMAIN
+# Each user's labs get a private Docker network that only this container joins
+LAB_TRAEFIK_CONTAINER = os.environ.get("LAB_TRAEFIK_CONTAINER", "traefik_proxy")
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"

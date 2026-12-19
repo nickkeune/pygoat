@@ -1,16 +1,26 @@
 import random
 import string
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth import login
 from django.conf import settings
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 
+from challenge.lab_auth import (
+    LAB_COOKIE_MAX_AGE,
+    LAB_COOKIE_NAME,
+    LAB_HOST_RE,
+    LAB_TOKEN_PARAM,
+    make_lab_cookie,
+    user_from_lab_cookie,
+    user_from_launch_token,
+)
 from challenge.models import Lab
-from challenge.views import _sanitize_image_name, _sanitize_username
+from challenge.views import _sanitize_image_name
 
 from .forms import NewUserForm
 
@@ -71,35 +81,64 @@ def authentication_decorator(func):
 
 def traefik_auth_verify(request):
     """
-    Traefik ForwardAuth target: allow a request to a lab subdomain only if it
-    belongs to the logged-in user, i.e. the host is exactly
-    lab-<sanitized username>-<known lab>.<LAB_DOMAIN> (see challenge.views).
-    """
-    if not request.user.is_authenticated:
-        return HttpResponse(status=401)
+    Traefik ForwardAuth target for lab subdomains lab-u<user id>-<lab>.<LAB_DOMAIN>.
 
-    # Set by Traefik from the real Host header (trustForwardHeader is off)
-    host = request.headers.get("X-Forwarded-Host", "").split(":")[0].lower()
+    The main app's session cookie is host-only and never reaches lab hosts, so
+    access is granted by a lab-scoped credential instead: a short-lived signed
+    launch token (from start_lab) is exchanged for a host-only cookie that is
+    only valid for that one lab host of that one user.
+    """
+    # Set by Traefik from the real request (trustForwardHeader is off)
+    host, _, port = request.headers.get("X-Forwarded-Host", "").lower().partition(":")
     domain = getattr(settings, "LAB_DOMAIN", "localhost").lower()
     if not host.endswith("." + domain):
         return HttpResponseBadRequest("Invalid host header")
-    subdomain = host[: -len(domain) - 1]
 
-    # Compare against the full owner prefix, not a "-"-split field, so user
-    # "alice" can't match "lab-alice-bob-<lab>" owned by "alice-bob".
-    prefix = f"lab-{_sanitize_username(request.user.username)}-".lower()
-    if not subdomain.startswith(prefix):
+    match = LAB_HOST_RE.fullmatch(host[: -len(domain) - 1])
+    if match is None:
         return HttpResponse(status=403)
-
     known_labs = {
         _sanitize_image_name(name).lower()
         for name in Lab.objects.values_list("name", flat=True)
     }
-    if subdomain[len(prefix):] not in known_labs:
+    if match["lab"] not in known_labs:
+        return HttpResponse(status=403)
+    host_user_id = int(match["user_id"])
+
+    uri = urlsplit(request.headers.get("X-Forwarded-Uri", "/"))
+    query = parse_qsl(uri.query, keep_blank_values=True)
+    token = next((v for k, v in query if k == LAB_TOKEN_PARAM), None)
+    if token is not None:
+        user = user_from_launch_token(token, host)
+        if user is None or user.pk != host_user_id:
+            return HttpResponse(status=403)
+        path = uri.path if uri.path.startswith("/") and not uri.path.startswith("//") else "/"
+        rest = urlencode([(k, v) for k, v in query if k != LAB_TOKEN_PARAM])
+        # Absolute URL on the validated lab host: Traefik resolves a relative
+        # Location against the ForwardAuth address instead
+        secure = request.headers.get("X-Forwarded-Proto") == "https"
+        netloc = f"{host}:{port}" if port.isdigit() else host
+        response = HttpResponseRedirect(
+            f"{'https' if secure else 'http'}://{netloc}{path}" + ("?" + rest if rest else "")
+        )
+        response.set_cookie(
+            LAB_COOKIE_NAME,
+            make_lab_cookie(user, host),
+            max_age=LAB_COOKIE_MAX_AGE,
+            secure=secure,
+            httponly=True,
+            samesite="Lax",
+        )
+        return response
+
+    user = user_from_lab_cookie(request.COOKIES.get(LAB_COOKIE_NAME), host)
+    if user is None:
+        return HttpResponse("Open this lab from PyGoat to sign in to it.", status=401)
+    if user.pk != host_user_id:
         return HttpResponse(status=403)
 
     response = HttpResponse(status=200)
-    response["X-Forwarded-User"] = request.user.username
+    response["X-Forwarded-User"] = user.username
     return response
 
 
