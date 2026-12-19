@@ -43,9 +43,7 @@ def lab2():
 
 
 def get_client_ip(request):
-    """Get client IP from request"""
-    if "X-Forwarded-For" in request.headers:
-        return request.headers.get("X-Forwarded-For").split(",")[0]
+    """Get client IP from the socket; client-supplied forwarding headers are not trusted."""
     return request.remote_addr
 
 
