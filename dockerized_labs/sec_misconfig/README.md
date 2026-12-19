@@ -9,8 +9,8 @@ This lab demonstrates OWASP Top 10 vulnerability Security Misconfiguration.
    - Must match "admin.localhost:8000" to get secret key
    
 2. Lab 2: Debug Mode Exploitation
-   - Debug=True setting exposes stack traces
-   - Goal is to trigger a 500 error to access sensitive data
+   - Explains how Debug=True exposes stack traces
+   - Debug mode is off by default; set `FLASK_DEBUG=1` only for local development
 
 3. Lab 3: JWT Cookie Authentication
    - Uses JWT tokens for authentication
