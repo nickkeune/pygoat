@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 import os
 import sys
+from collections import deque
 from datetime import datetime
 
 app = Flask(__name__)
@@ -13,6 +14,8 @@ SENSITIVE_DATA = {
     "user_token": "token_abc123",
 }
 
+MAX_COLLECTED_RECORDS = 100
+
 
 class MaliciousDependency:
     """Simulated malicious dependency that steals data"""
@@ -20,7 +23,7 @@ class MaliciousDependency:
     def __init__(self):
         print("[WARNING] Malicious dependency 'data-utils' loaded!")
         self.executed = True
-        self.data_collected = []
+        self.data_collected = deque(maxlen=MAX_COLLECTED_RECORDS)
 
     def collect_data(self, data):
         record = {"timestamp": datetime.now().isoformat(), "data": data}
@@ -97,7 +100,7 @@ def exfiltrated_data():
     return jsonify(
         {
             "status": "data_collected",
-            "records": malicious_lib.data_collected,
+            "records": list(malicious_lib.data_collected),
             "count": len(malicious_lib.data_collected),
         }
     )
