@@ -35,7 +35,9 @@ class Lab1DeserializationTests(unittest.TestCase):
     def test_forged_session_cookie_is_rejected(self):
         self.client.get("/lab1")
         forged = base64.urlsafe_b64encode(b'{"admin":1}').decode().rstrip("=")
-        self.client.set_cookie("localhost", "session", forged + ".AAAA.BBBB")
+        self.client.set_cookie(
+            "localhost", app.config["SESSION_COOKIE_NAME"], forged + ".AAAA.BBBB"
+        )
 
         response = self.client.get("/lab1")
 

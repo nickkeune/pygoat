@@ -5,6 +5,7 @@ from pathlib import Path
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_NAME"] = "software_integrity_session"
 
 
 @app.route("/")
