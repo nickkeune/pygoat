@@ -45,12 +45,43 @@ projects_data = {
 }
 
 users = {
-    "user1": {"password": "password123", "role": "developer"},
-    "user2": {"password": "pass456", "role": "manager"},
-    "admin": {"password": "admin123", "role": "admin"},
+    "user1": {"password": "password123", "role": "developer", "projects": {1, 2}},
+    "user2": {"password": "pass456", "role": "manager", "projects": {1, 2, 15}},
+    "admin": {"password": "admin123", "role": "admin", "projects": set()},
+}
+
+PUBLIC_PROJECT_FIELDS = ("id", "name", "description")
+ROLE_PROJECT_FIELDS = {
+    "developer": (),
+    "manager": ("team_members",),
+    "admin": ("team_members", "budget", "client_credentials", "internal_notes"),
 }
 
 current_user = None
+
+
+def can_view_project(user, project_id):
+    if user.get("role") == "admin":
+        return True
+    return project_id in users.get(user.get("username"), {}).get("projects", set())
+
+
+def project_view(project, role):
+    fields = PUBLIC_PROJECT_FIELDS + ROLE_PROJECT_FIELDS.get(role, ())
+    return {field: project[field] for field in fields}
+
+
+def get_authorized_project(project_id):
+    if not current_user:
+        return None, (jsonify({"error": "Unauthorized"}), 401)
+
+    if project_id not in projects_data:
+        return None, (jsonify({"error": "Project not found"}), 404)
+
+    if not can_view_project(current_user, project_id):
+        return None, (jsonify({"error": "Forbidden"}), 403)
+
+    return projects_data[project_id], None
 
 
 @app.route("/")
@@ -84,53 +115,31 @@ def dashboard():
     if not current_user:
         return redirect(url_for("login"))
 
-    project_list = []
-    for project_id, project in projects_data.items():
-        project_list.append(
-            {
-                "id": project["id"],
-                "name": project["name"],
-                "description": project["description"],
-            }
-        )
+    project_list = [
+        project_view(project, "developer")
+        for project_id, project in projects_data.items()
+        if can_view_project(current_user, project_id)
+    ]
 
     return render_template("dashboard.html", projects=project_list, user=current_user)
 
 
 @app.route("/api/project/<int:project_id>/details")
 def get_project_details(project_id):
-    if not current_user:
-        return jsonify({"error": "Unauthorized"}), 401
+    project, error = get_authorized_project(project_id)
+    if error:
+        return error
 
-    if project_id not in projects_data:
-        return jsonify({"error": "Project not found"}), 404
-
-    project = projects_data[project_id]
-
-    return jsonify(project)
+    return jsonify(project_view(project, current_user.get("role", "developer")))
 
 
 @app.route("/api/project/<int:project_id>/safe")
 def get_project_safe(project_id):
-    if not current_user:
-        return jsonify({"error": "Unauthorized"}), 401
+    project, error = get_authorized_project(project_id)
+    if error:
+        return error
 
-    if project_id not in projects_data:
-        return jsonify({"error": "Project not found"}), 404
-
-    project = projects_data[project_id]
-    user_role = current_user.get("role", "developer")
-
-    safe_data = {
-        "id": project["id"],
-        "name": project["name"],
-        "description": project["description"],
-    }
-
-    if user_role in ["manager", "admin"]:
-        safe_data["team_members"] = project["team_members"]
-
-    return jsonify(safe_data)
+    return jsonify(project_view(project, current_user.get("role", "developer")))
 
 
 @app.route("/logout")
