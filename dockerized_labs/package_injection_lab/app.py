@@ -146,7 +146,9 @@ def api_check_packages():
 @app.route("/api/use-package", methods=["POST"])
 def api_use_package():
     """API endpoint that uses the malicious package"""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "error": "JSON object required"}), 400
     action_type = data.get("action_type", "api_call")
 
     if action_type == "api_call":
@@ -257,4 +259,4 @@ def health_check():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5021, debug=True)
+    app.run(host="0.0.0.0", port=5021, debug=os.environ.get("LAB_DEBUG") == "1")
