@@ -7,12 +7,19 @@ from flask import (
     url_for,
     jsonify,
     make_response,
+    abort,
 )
+import hmac
+import secrets
 import uuid
 from datetime import datetime
 
 app = Flask(__name__)
 app.secret_key = "security_headers_secret_key_2024"
+app.config.update(
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+)
 
 USERS = {
     "john_doe": {
@@ -40,17 +47,41 @@ def init_session():
         session["secure_mode"] = False
 
 
+def get_csrf_token():
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": get_csrf_token}
+
+
+@app.before_request
+def csrf_protect():
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        expected = session.get("csrf_token")
+        submitted = request.form.get("csrf_token") or request.headers.get(
+            "X-CSRFToken"
+        )
+        if (
+            not expected
+            or not submitted
+            or not hmac.compare_digest(expected, submitted)
+        ):
+            abort(400, description="Missing or invalid CSRF token")
+
+
 def add_security_headers(response, secure_mode=False):
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
     if secure_mode:
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    else:
-        response.headers.pop("X-Frame-Options", None)
-        response.headers.pop("Content-Security-Policy", None)
-        response.headers["X-Frame-Options"] = "ALLOWALL"
 
     return response
 
@@ -180,7 +211,7 @@ def solution():
     return render_template("solution.html")
 
 
-@app.route("/toggle_secure_mode")
+@app.route("/toggle_secure_mode", methods=["POST"])
 def toggle_secure_mode():
     init_session()
     session["secure_mode"] = not session.get("secure_mode", False)

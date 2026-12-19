@@ -56,13 +56,16 @@
                         <span style="color: #dc3545;">⚠️ Vulnerable (Headers Disabled)</span>
                     {% endif %}
                 </p>
-                <button onclick="window.location.href='/toggle_secure_mode'">
-                    {% if session.secure_mode %}
-                        Switch to Vulnerable Mode
-                    {% else %}
-                        Switch to Secure Mode
-                    {% endif %}
-                </button>
+                <form method="POST" action="/toggle_secure_mode" style="display: inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit">
+                        {% if session.secure_mode %}
+                            Switch to Vulnerable Mode
+                        {% else %}
+                            Switch to Secure Mode
+                        {% endif %}
+                    </button>
+                </form>
                 <button onclick="checkHeaders()" style="margin-left: 10px;">Check Current Headers</button>
             </div>
         </div>

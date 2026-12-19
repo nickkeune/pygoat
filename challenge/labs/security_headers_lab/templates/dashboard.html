@@ -75,13 +75,16 @@
                         <span style="color: #dc3545;">❌ Disabled (Vulnerable to Clickjacking)</span>
                     {% endif %}
                 </p>
-                <button onclick="window.location.href='/toggle_secure_mode'">
-                    {% if session.secure_mode %}
-                        Disable Security Headers
-                    {% else %}
-                        Enable Security Headers
-                    {% endif %}
-                </button>
+                <form method="POST" action="/toggle_secure_mode" style="display: inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit">
+                        {% if session.secure_mode %}
+                            Disable Security Headers
+                        {% else %}
+                            Enable Security Headers
+                        {% endif %}
+                    </button>
+                </form>
             </div>
         </div>
 
