@@ -44,7 +44,7 @@ def safe_arithmetic_eval(expression):
     if len(expression) > MAX_EXPRESSION_LENGTH:
         raise ValueError("Expression is too long")
     try:
-        tree = ast.parse(expression, mode="eval")
+        tree = ast.parse(expression.strip(), mode="eval")
     except SyntaxError:
         raise ValueError("Invalid expression")
     return _evaluate_node(tree)
