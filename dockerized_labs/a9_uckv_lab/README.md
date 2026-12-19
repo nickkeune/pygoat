@@ -8,9 +8,10 @@ This lab demonstrates OWASP Top 10 vulnerability A9: Using Components with Known
    - Vulnerable to code execution through YAML deserialization
    - CVE-2020-14343
 
-2. Pillow 8.0.0 Command Injection
-   - Vulnerable to command injection through image processing
-   - Multiple CVEs related to image processing
+2. Pillow ImageMath.eval Code Execution (patched)
+   - Pillow before 9.0.0 / 10.2.0 allowed code execution through `ImageMath.eval` expressions
+   - CVE-2022-22817, CVE-2023-50447
+   - This lab now uses Pillow 10.3.0 and only offers server-defined image operations
 
 ## Setup Instructions
 
@@ -55,9 +56,8 @@ python app.py
    - Allows file upload and parsing
 
 2. Lab 2: Image Processing
-   - Shows Pillow vulnerabilities
-   - Allows image upload and processing
-   - Demonstrates command injection
+   - Explains the Pillow `ImageMath.eval` vulnerabilities and their fix
+   - Allows image upload and processing with a fixed set of operations
 
 ## Warning
 

@@ -504,6 +504,7 @@ This results as being logged in as Admin
 - ![image](https://user-images.githubusercontent.com/75058161/178037554-e8935a19-538d-41ae-9a1e-59d31e50c080.png)
 - ![image](https://user-images.githubusercontent.com/75058161/178037626-4925debd-5c96-4e10-83b8-267df7199488.png)
 - Successfully triggerd a server error.
+- Note: the dockerized lab now runs Pillow 10.3.0 and only accepts a fixed set of server-defined operations, so this expression is no longer evaluated.
 
 
 
