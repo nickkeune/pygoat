@@ -5,6 +5,14 @@ import requests
 app = Flask(__name__)
 app.secret_key = "your_secret_key_here"  # Required for flash messages
 
+BLOG_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "blogs")
+BLOG_FILES = {
+    "1": "blog1.txt",
+    "2": "blog2.txt",
+    "3": "blog3.txt",
+    "4": "blog4.txt",
+}
+
 
 @app.route("/")
 def index():
@@ -15,15 +23,15 @@ def index():
 @app.route("/lab1", methods=["GET", "POST"])
 def lab1():
     if request.method == "POST":
-        file = request.form.get("blog")
+        file_name = BLOG_FILES.get(request.form.get("blog", ""))
+        if file_name is None:
+            return render_template("lab1.html", blog="No blog found")
         try:
-            # Vulnerable implementation - allows directory traversal
-            file_path = os.path.join(os.path.dirname(__file__), file)
-            with open(file_path, "r") as f:
+            with open(os.path.join(BLOG_DIR, file_name), "r") as f:
                 blog_content = f.read()
             flash("Success! Keep exploring...", "success")
             return render_template("lab1.html", blog=blog_content)
-        except:
+        except OSError:
             return render_template("lab1.html", blog="No blog found")
     return render_template("lab1.html", blog="Read Blog About SSRF")
 
