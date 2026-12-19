@@ -29,6 +29,9 @@
 {% if failure %}
     <h1>Login Failed</h1>
 {% endif %}
+{% if rate_limited %}
+    <h1>Too many failed login attempts. Try again later.</h1>
+{% endif %}
 <div class="container">
 </div>
 {% endif %}

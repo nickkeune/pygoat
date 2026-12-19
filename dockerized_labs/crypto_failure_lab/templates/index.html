@@ -30,9 +30,7 @@
                 Some hacker previously performed a SQL injection attack and managed to get the database dump for user table.
                 <br><br>
                 <code>
-                user1,e99a18c428cb38d5f260853678922e03<br>
-                admin,21232f297a57a5a743894a0e4a801fc3<br>
-                user2,d8578edf8458ce06fbc5bb76a58c5ca4<br>
+                Passwords are stored as salted argon2id hashes. Seed account passwords are provided through environment variables.
                 </code>
                 <br><br>
                 <div align="right">
@@ -49,9 +47,7 @@
                 Looks like this time they used better hashing algorithm.
                 <br><br>
                 <code>
-                user1,40bd001563085fc35165329ea1ff5c5ecbdbbeef<br>
-                admin,d033e22ae348aeb5660fc2140aec35850c4da997<br>
-                user2,b1b3773a05c0ed0176787a4f1574ff0075f7521e<br>
+                Passwords are stored as salted argon2id hashes. Seed account passwords are provided through environment variables.
                 </code>
                 <br><br>
                 <div align="right">
@@ -66,8 +62,7 @@
                 We have user credentials for this page, but can you login as admin and get the secret?
                 <br><br>
                 <code>
-                username: User<br>
-                password: P@$$w0rd<br>
+                Credentials are provided through the CRYPTO_LAB3_USERNAME and CRYPTO_LAB3_PASSWORD environment variables.
                 </code>
                 <br><br>
                 <div align="right">
