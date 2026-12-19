@@ -2,7 +2,9 @@ from flask import Flask, render_template, request, make_response, redirect, url_
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta
 from argon2 import PasswordHasher
-import hashlib
+from argon2.exceptions import VerificationError
+import os
+import secrets
 import uuid
 import random
 import base64
@@ -28,6 +30,14 @@ class Admin(db.Model):
     lockout_cooldown = db.Column(db.DateTime)
 
 
+class LabUser(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    userid = db.Column(db.String(10), unique=True, nullable=False)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    role = db.Column(db.String(20), nullable=False)
+    password = db.Column(db.String(200), nullable=False)
+
+
 class Session(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     session_id = db.Column(db.String(36), unique=True, nullable=False)
@@ -39,54 +49,73 @@ class Session(db.Model):
 stored_otps = {}
 stored_admin_otp = None
 
-# Lab 2: Default admin credentials - same as in the original lab
+# Lab 2: Admin account; the password comes from the environment or is random per start
 ADMIN_USERNAME = "admin_pygoat@pygoat.com"
-ADMIN_PASSWORD = "2022_in_pygoat@pygoat.com"  # This will be hashed with Argon2
 
-# Lab 3: Predefined users with SHA256 hashed passwords
-# Passwords are: "password1", "password2", "password3", "password4"
-USERS = {
-    "User1": {
-        "userid": "1",
-        "username": "User1",
-        "role": "user",
-        "password": "0b14d501a594442a01c6859541bcb3e8164d183d32937b851835442f69d5c94e",
-    },
-    "User2": {
-        "userid": "2",
-        "username": "User2",
-        "role": "user",
-        "password": "6cf615d5bcaac778352a8f1f3360d23f02f34ec182e259897fd6ce485d7870d4",
-    },
-    "User3": {
-        "userid": "3",
-        "username": "User3",
-        "role": "user",
-        "password": "5906ac361a137e2d286465cd6588ebb5ac3f5ae955001100bc41577c3d751764",
-    },
-    "Admin": {
-        "userid": "0",
-        "username": "Admin",
-        "role": "admin",
-        "password": "b60d121b438a380c343d5ec3c2037564b82ffef3819eb9434d832d36dc948054",
-    },
-}
+# Lab 3: Users stored in the database with Argon2 hashes.
+# Regular users get a random password per start that is shown on the lab page;
+# the Admin password comes from the environment or is random and never shown.
+LAB3_USERS = [
+    {"userid": "1", "username": "User1", "role": "user"},
+    {"userid": "2", "username": "User2", "role": "user"},
+    {"userid": "3", "username": "User3", "role": "user"},
+    {"userid": "0", "username": "Admin", "role": "admin"},
+]
+LAB3_DEMO_CREDENTIALS = {}
+
+ph = PasswordHasher()
+
+
+def _initial_password(env_var):
+    password = os.environ.get(env_var)
+    if password:
+        return password, False
+    return secrets.token_urlsafe(18), True
 
 
 def init_db():
     with app.app_context():
         db.create_all()
-        # Add admin user for Lab 2 if not exists
-        if not Admin.query.filter_by(username=ADMIN_USERNAME).first():
-            ph = PasswordHasher()
-            admin = Admin(username=ADMIN_USERNAME, password=ph.hash(ADMIN_PASSWORD))
+
+        password, generated = _initial_password("AUTH_LAB_ADMIN_PASSWORD")
+        admin = Admin.query.filter_by(username=ADMIN_USERNAME).first()
+        if not admin:
+            admin = Admin(username=ADMIN_USERNAME, password=ph.hash(password))
             db.session.add(admin)
-            db.session.commit()
+        else:
+            admin.password = ph.hash(password)
+        if generated:
+            print(f"[auth_failure_lab] Lab 2 admin password: {password}", flush=True)
+
+        LAB3_DEMO_CREDENTIALS.clear()
+        for spec in LAB3_USERS:
+            if spec["role"] == "admin":
+                password, generated = _initial_password("AUTH_LAB_LAB3_ADMIN_PASSWORD")
+                if generated:
+                    print(
+                        f"[auth_failure_lab] Lab 3 {spec['username']} password: {password}",
+                        flush=True,
+                    )
+            else:
+                password = secrets.token_urlsafe(9)
+                LAB3_DEMO_CREDENTIALS[spec["username"]] = password
+            user = LabUser.query.filter_by(username=spec["username"]).first()
+            if not user:
+                user = LabUser(userid=spec["userid"], username=spec["username"], role=spec["role"])
+                db.session.add(user)
+            user.password = ph.hash(password)
+        db.session.commit()
 
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    admin = Admin.query.filter_by(username=ADMIN_USERNAME).first()
+    return render_template(
+        "index.html",
+        admin_username=ADMIN_USERNAME,
+        admin_hash=admin.password if admin else "",
+        demo_credentials=LAB3_DEMO_CREDENTIALS,
+    )
 
 
 # Lab 1: OTP Bypass Routes
@@ -146,7 +175,6 @@ def lab2():
                 return render_template("lab2.html", is_locked=True)
 
             try:
-                ph = PasswordHasher()
                 ph.verify(user.password, password)
                 if user.is_locked and user.lockout_cooldown < datetime.now():
                     user.is_locked = False
@@ -210,13 +238,17 @@ def lab3():
 
         username = request.form.get("username")
         password = request.form.get("password")
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
+        user = LabUser.query.filter_by(username=username).first()
+        try:
+            authenticated = user is not None and ph.verify(user.password, password or "")
+        except VerificationError:
+            authenticated = False
 
-        if username in USERS and USERS[username]["password"] == password_hash:
+        if authenticated:
             # Vulnerable: Session information stored in cookie without signature
             session_data = {
                 "username": username,
-                "role": USERS[username]["role"],
+                "role": user.role,
                 "valid_until": (datetime.now() + timedelta(hours=1)).isoformat(),
             }
             session_id = base64.b64encode(json.dumps(session_data).encode()).decode()
@@ -234,5 +266,7 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    init_db()
+    # With debug=True the reloader re-runs this module in a child process that serves requests
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        init_db()
     app.run(host="0.0.0.0", port=5007, debug=True)

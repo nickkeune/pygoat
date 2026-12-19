@@ -55,11 +55,15 @@ def lab3():
 
         username = request.form.get("username")
         password = request.form.get("password")
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
+        user = LabUser.query.filter_by(username=username).first()
+        try:
+            authenticated = user is not None and ph.verify(user.password, password or "")
+        except VerificationError:
+            authenticated = False
 
-        if username in USERS and USERS[username]["password"] == password_hash:
+        if authenticated:
             session_id = str(uuid.uuid4())
-            session = Session(session_id=session_id, user=USERS[username]["username"])
+            session = Session(session_id=session_id, user=user.username)
             db.session.add(session)
             db.session.commit()
             
