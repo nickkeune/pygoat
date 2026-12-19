@@ -5,6 +5,8 @@ import base64
 
 app = Flask(__name__)
 app.secret_key = "crypto_failure_lab_secret_key"
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+app.config["MAX_FORM_PARTS"] = 100
 
 # Lab 1 user data with MD5 hashes
 LAB1_USERS = {
