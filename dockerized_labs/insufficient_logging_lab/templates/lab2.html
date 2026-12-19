@@ -17,8 +17,8 @@
         <h4>User Management</h4>
         <form method="POST" action="/lab2/change_password">
             <div class="form-group">
-                <label for="username">Username:</label>
-                <input type="text" id="username" name="username" required>
+                <label for="current_password">Current Password:</label>
+                <input type="password" id="current_password" name="current_password" required>
             </div>
             <div class="form-group">
                 <label for="new_password">New Password:</label>
@@ -58,7 +58,7 @@
         <div id="hint" class="section" style="display: none;">
             <p>Try to:</p>
             <ul>
-                <li>Change passwords for different users</li>
+                <li>Change your password</li>
                 <li>Modify user roles</li>
                 <li>Check if these critical actions are being logged</li>
                 <li>Look for any audit trail of your actions</li>
@@ -74,7 +74,6 @@
                 <li>Password changes are not logged</li>
                 <li>Role modifications are not tracked</li>
                 <li>No audit trail exists for critical security events</li>
-                <li>Changes can be made without authentication</li>
             </ul>
             <p>Best practices for secure implementation:</p>
             <ul>
@@ -90,6 +89,7 @@
 
     <div class="button-container">
         <button onclick="window.location.href='/lab1'">Back to Lab 1</button>
+        <button onclick="window.location.href='/logout'">Log Out</button>
         <button onclick="window.location.href='/'">Back to Lab Details</button>
     </div>
 </div>
