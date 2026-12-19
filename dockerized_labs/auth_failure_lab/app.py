@@ -1,15 +1,27 @@
-from flask import Flask, render_template, request, make_response, redirect, url_for
+from flask import (
+    Flask,
+    render_template,
+    request,
+    make_response,
+    redirect,
+    url_for,
+    session,
+)
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta
 from argon2 import PasswordHasher
 import hashlib
 import uuid
-import random
 import base64
+import hmac
 import json
+import os
+import secrets
+import threading
+import time
 
 app = Flask("app")
-app.config["SECRET_KEY"] = "insecure-secret-key"  # Intentionally weak secret key
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///auth.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
@@ -35,9 +47,13 @@ class Session(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.now)
 
 
-# Lab 1: OTP bypass vulnerability
-stored_otps = {}
-stored_admin_otp = None
+# Lab 1: OTP login. Pending logins are kept server side, keyed by a random
+# login id stored in the signed Flask session.
+OTP_DIGITS = 6
+OTP_TTL_SECONDS = 300
+OTP_MAX_ATTEMPTS = 5
+pending_otp_logins = {}
+pending_otp_lock = threading.Lock()
 
 # Lab 2: Default admin credentials - same as in the original lab
 ADMIN_USERNAME = "admin_pygoat@pygoat.com"
@@ -89,42 +105,75 @@ def index():
     return render_template("index.html")
 
 
-# Lab 1: OTP Bypass Routes
+# Lab 1: OTP Login Routes
+def generate_otp():
+    return f"{secrets.randbelow(10 ** OTP_DIGITS):0{OTP_DIGITS}d}"
+
+
+def deliver_otp(email, otp):
+    """Out-of-band delivery hook (e.g. email). The code is never put in a response."""
+    app.logger.info("One-time code issued for %s", email)
+
+
+def _purge_expired_otp_logins(now):
+    for login_id in [k for k, v in pending_otp_logins.items() if v["expires_at"] <= now]:
+        del pending_otp_logins[login_id]
+
+
 @app.route("/lab1", methods=["GET", "POST"])
 def lab1():
     if request.method == "POST":
-        email = request.form.get("email")
+        email = (request.form.get("email") or "").strip()
         if email:
-            # Vulnerable: Short OTP, no rate limiting
-            otp = str(random.randint(100, 999))
-            if email == "admin@pygoat.com":
-                global stored_admin_otp
-                stored_admin_otp = otp
-                # Vulnerable: Admin OTP not shown but predictable and no rate limiting
-                response = make_response(render_template("lab1.html", otp_form=True))
-                response.set_cookie("email", email)
-                return response
-            else:
-                stored_otps[email] = otp
-                response = make_response(
-                    render_template("lab1.html", otp_form=True, otp=otp)
-                )
-                response.set_cookie("email", email)
-                return response
+            otp = generate_otp()
+            login_id = secrets.token_urlsafe(32)
+            now = time.time()
+            with pending_otp_lock:
+                _purge_expired_otp_logins(now)
+                pending_otp_logins.pop(session.pop("otp_login_id", None), None)
+                pending_otp_logins[login_id] = {
+                    "email": email,
+                    "otp": otp,
+                    "expires_at": now + OTP_TTL_SECONDS,
+                    "attempts": 0,
+                }
+            session["otp_login_id"] = login_id
+            deliver_otp(email, otp)
+            return render_template("lab1.html", otp_form=True)
     return render_template("lab1.html")
 
 
 @app.route("/lab1/verify", methods=["POST"])
 def verify_otp():
-    email = request.cookies.get("email")
-    otp = request.form.get("otp")
-    if email == "admin@pygoat.com":
-        # Vulnerable: No rate limiting, can brute force the 3-digit OTP
-        if otp == stored_admin_otp:
-            return render_template("lab1.html", email=email)
-    elif email in stored_otps and otp == stored_otps[email]:
-        return render_template("lab1.html", email=email)
-    return render_template("lab1.html", otp_form=True)
+    otp = (request.form.get("otp") or "").strip()
+    login_id = session.get("otp_login_id")
+    if not login_id:
+        return render_template("lab1.html", error="Please request a new code.")
+
+    with pending_otp_lock:
+        pending = pending_otp_logins.get(login_id)
+        if pending is None or pending["expires_at"] <= time.time():
+            pending_otp_logins.pop(login_id, None)
+            session.pop("otp_login_id", None)
+            return render_template("lab1.html", error="Code expired. Please request a new code.")
+
+        if not otp or not otp.isdigit() or len(otp) != OTP_DIGITS:
+            return render_template("lab1.html", otp_form=True, error="Invalid OTP")
+
+        pending["attempts"] += 1
+        if hmac.compare_digest(otp.encode(), pending["otp"].encode()):
+            del pending_otp_logins[login_id]
+            session.pop("otp_login_id", None)
+            return render_template("lab1.html", email=pending["email"])
+
+        if pending["attempts"] >= OTP_MAX_ATTEMPTS:
+            del pending_otp_logins[login_id]
+            session.pop("otp_login_id", None)
+            return render_template(
+                "lab1.html", error="Too many failed attempts. Please request a new code."
+            )
+
+    return render_template("lab1.html", otp_form=True, error="Invalid OTP")
 
 
 # Lab 2: Admin Panel with Account Lockout
