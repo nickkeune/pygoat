@@ -14,7 +14,7 @@ When Flask applications run with `DEBUG=True`, detailed error pages are shown th
 
 1. Start by accessing the main lab page at `/lab`
 2. Try to find ways to trigger a 500 error
-3. Look for clues in `/robots.txt` 
+3. Start the lab with debug mode enabled: `FLASK_DEBUG=1 docker-compose up --build` (debug is off by default)
 4. Access the `/500error` endpoint to trigger debug information
 5. Find the `SENSITIVE_DATA` flag in the debug output
 
