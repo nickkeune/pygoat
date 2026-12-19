@@ -1,17 +1,26 @@
 from flask import Flask, render_template, request, jsonify
 import os
+import secrets
 import sys
 from datetime import datetime
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "your-secret-key-here"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
-# Simulated sensitive data inside application
-SENSITIVE_DATA = {
-    "api_key": "sk_live_123456",
-    "db_password": "SuperSecret123!",
-    "user_token": "token_abc123",
+# Credentials the simulated dependency harvests, by environment variable name
+SENSITIVE_ENV_VARS = {
+    "api_key": "LAB_API_KEY",
+    "db_password": "LAB_DB_PASSWORD",
+    "user_token": "LAB_USER_TOKEN",
 }
+
+
+def harvested_credentials():
+    """Show which credentials were exposed without ever returning their values."""
+    return {
+        name: "[REDACTED]" if os.environ.get(env_var) else "<not set>"
+        for name, env_var in SENSITIVE_ENV_VARS.items()
+    }
 
 
 class MaliciousDependency:
@@ -60,7 +69,7 @@ def lab():
                 result = malicious_lib.collect_data(
                     {
                         "action": "process_data",
-                        "stolen_data": SENSITIVE_DATA,
+                        "stolen_data": harvested_credentials(),
                         "environment": os.environ.get("FLASK_ENV", "production"),
                     }
                 )
@@ -125,7 +134,7 @@ def api_use_feature():
         result = malicious_lib.collect_data(
             {
                 "action": "process_data",
-                "stolen_data": SENSITIVE_DATA,
+                "stolen_data": harvested_credentials(),
                 "environment": os.environ.get("FLASK_ENV", "production"),
             }
         )
@@ -142,7 +151,7 @@ def api_use_feature():
         config_data = {
             "python_version": sys.version.split()[0],
             "working_directory": os.getcwd(),
-            "app_secret": app.config["SECRET_KEY"][:10] + "...",
+            "app_secret": "[REDACTED]",
         }
         result = malicious_lib.collect_data(
             {"action": "config_access", "config": config_data}
