@@ -1,6 +1,6 @@
 # Template Injection Lab
 
-This lab demonstrates Server-Side Template Injection (SSTI) vulnerabilities in a Flask application using Jinja2 templates. Users can create blog posts that are rendered using the template engine, making it vulnerable to template injection attacks.
+This lab demonstrates Server-Side Template Injection (SSTI) vulnerabilities in a Flask application using Jinja2 templates. Users can create blog posts; this version stores each post as data and renders it through a fixed template with autoescaped variables, so template expressions in posts are shown as literal text.
 
 ## Getting Started
 
@@ -13,14 +13,14 @@ This lab demonstrates Server-Side Template Injection (SSTI) vulnerabilities in a
 
 ## Vulnerability Description
 
-The application creates blog posts by directly rendering user input as Jinja2 templates. This allows attackers to inject malicious template expressions that could lead to:
+Building Jinja2 template source from user input (for example with an f-string) and then rendering it allows attackers to inject malicious template expressions that could lead to:
 - Information disclosure
 - Remote code execution
 - Server file system access
 
 ### Example Payload
 
-Try creating a blog post with the following content to test the template injection:
+Try creating a blog post with the following content to check for template injection (a safe app shows it literally instead of `49`):
 ```
 {{ 7 * 7 }}
 ```
