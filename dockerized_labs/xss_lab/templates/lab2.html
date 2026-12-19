@@ -20,8 +20,7 @@
             {% if username and username != 'Guest' %}
             <div class="section">
                 <h4>Latest Comment:</h4>
-                {# Vulnerable: Simple script tag filter can be bypassed #}
-                <div class="alert">{{ username|safe }}</div>
+                <div class="alert">{{ username }}</div>
             </div>
             {% endif %}
         </div>
