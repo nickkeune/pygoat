@@ -228,6 +228,21 @@ class LabQuotaTests(TestCase):
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")
+    def test_new_lab_gets_random_flask_secret_key(self, get_client, _traefik):
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.containers.create.return_value.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        self.client.get("/challenge/start-lab/xss_lab/")
+        self.client.get("/challenge/start-lab/xss_lab/")
+        keys = [c.kwargs["environment"]["FLASK_SECRET_KEY"] for c in client.containers.create.call_args_list]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(len(keys[0]), 64)
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertNotIn("your-secret-key-here", keys)
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
     def test_restarted_lab_failing_health_is_not_deleted(self, get_client, _traefik):
         client = get_client.return_value
         client.containers.list.return_value = []
