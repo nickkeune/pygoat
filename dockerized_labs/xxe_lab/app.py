@@ -17,7 +17,6 @@ class Comment(db.Model):
     comment = db.Column(db.String(500), nullable=False)
 
 
-@app.before_first_request
 def create_tables():
     db.create_all()
     # Add a default comment if none exists
@@ -25,6 +24,10 @@ def create_tables():
         default_comment = Comment(comment="Welcome! Add your comments here.")
         db.session.add(default_comment)
         db.session.commit()
+
+
+with app.app_context():
+    create_tables()
 
 
 @app.route("/")
