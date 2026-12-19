@@ -10,6 +10,7 @@ from flask import (
 )
 import uuid
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 app = Flask(__name__)
 app.secret_key = "security_headers_secret_key_2024"
@@ -30,6 +31,24 @@ USERS = {
         "balance": 15000.00,
     },
 }
+
+MAX_TRANSFER_AMOUNT = Decimal("1000000.00")
+
+
+def parse_amount(raw):
+    try:
+        value = Decimal(raw.strip())
+    except InvalidOperation:
+        raise ValueError("Amount must be a number")
+    if not value.is_finite():
+        raise ValueError("Amount must be a finite number")
+    if value <= 0:
+        raise ValueError("Amount must be positive")
+    if value.as_tuple().exponent < -2:
+        raise ValueError("Amount can have at most 2 decimal places")
+    if value > MAX_TRANSFER_AMOUNT:
+        raise ValueError(f"Amount cannot exceed {MAX_TRANSFER_AMOUNT}")
+    return value
 TRANSACTIONS = []
 
 
@@ -121,17 +140,17 @@ def transfer():
         description = request.form.get("description", "").strip()
 
         try:
-            amount = float(amount)
-            if amount <= 0:
-                raise ValueError("Amount must be positive")
+            amount = parse_amount(amount)
 
             user_data = USERS[session["user"]]
-            if amount > user_data["balance"]:
+            balance = Decimal(str(user_data["balance"]))
+            if amount > balance:
                 return render_template(
                     "transfer.html", error="Insufficient balance", user=user_data
                 )
 
-            user_data["balance"] -= amount
+            user_data["balance"] = float(balance - amount)
+            amount = float(amount)
 
             transaction = {
                 "id": str(uuid.uuid4())[:8],
