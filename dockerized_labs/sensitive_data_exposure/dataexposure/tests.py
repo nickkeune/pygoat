@@ -1,0 +1,75 @@
+from django.contrib.auth.models import User
+from django.db import connection
+from django.test import TestCase
+from django.urls import reverse
+
+from .models import UserData, hash_api_key
+from .views import create_user_data
+
+CARD = "4111111111111111"
+SSN = "123456789"
+
+
+class SensitiveDataProtectionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("alice", password="pw-alice-123")
+        self.user_data, self.raw_key = create_user_data(self.user)
+        self.client.force_login(self.user)
+
+    def raw_row(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT credit_card, ssn, api_key FROM dataexposure_userdata WHERE id = %s",
+                [self.user_data.id],
+            )
+            return cursor.fetchone()
+
+    def test_values_are_protected_at_rest(self):
+        card, ssn, api_key = self.raw_row()
+        self.assertNotIn(CARD, card)
+        self.assertNotIn(SSN, ssn)
+        self.assertEqual(api_key, hash_api_key(self.raw_key))
+        reloaded = UserData.objects.get(pk=self.user_data.pk)
+        self.assertEqual(reloaded.credit_card, CARD)
+        self.assertTrue(reloaded.check_api_key(self.raw_key))
+
+    def assert_no_sensitive_values(self, body):
+        self.assertNotIn(CARD, body)
+        self.assertNotIn(SSN, body)
+        self.assertNotIn(self.raw_key, body)
+        self.assertNotIn(self.user_data.api_key, body)
+
+    def test_api_returns_masked_values_only(self):
+        response = self.client.get(reverse("api_data"))
+        self.assertEqual(
+            response.json(),
+            {
+                "username": "alice",
+                "credit_card": "**** **** **** 1111",
+                "ssn": "***-**-6789",
+            },
+        )
+        self.assert_no_sensitive_values(response.content.decode())
+
+    def test_profile_page_does_not_leak_values(self):
+        response = self.client.get(reverse("profile"))
+        body = response.content.decode()
+        self.assertContains(response, "**** **** **** 1111")
+        self.assert_no_sensitive_values(body)
+        self.assertNotIn("localStorage.setItem", body)
+
+    def test_all_users_endpoint_returns_masked_values(self):
+        response = self.client.get(reverse("all_users_data"))
+        self.assert_no_sensitive_values(response.content.decode())
+
+    def test_registration_shows_api_key_once(self):
+        response = self.client.post(
+            reverse("register"),
+            {"username": "bob", "password1": "Pw-bob-12345!", "password2": "Pw-bob-12345!"},
+            follow=True,
+        )
+        bob_data = UserData.objects.get(user__username="bob")
+        shown = [str(m) for m in response.context["messages"] if "API key" in str(m)]
+        self.assertEqual(len(shown), 1)
+        raw_key = shown[0].split("Your API key is ")[1].split(".")[0]
+        self.assertTrue(bob_data.check_api_key(raw_key))

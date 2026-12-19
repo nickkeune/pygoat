@@ -92,7 +92,7 @@
                                     <p class="font-weight-bold">Credit Card:</p>
                                 </div>
                                 <div class="col-md-8">
-                                    <p class="sensitive-data">**** **** **** {{ user_data.credit_card|slice:"-4:" }}</p>
+                                    <p class="sensitive-data">{{ user_data.credit_card }}</p>
                                 </div>
                             </div>
                             <div class="row">
@@ -100,7 +100,7 @@
                                     <p class="font-weight-bold">Social Security Number:</p>
                                 </div>
                                 <div class="col-md-8">
-                                    <p class="sensitive-data">***-**-{{ user_data.ssn|slice:"-4:" }}</p>
+                                    <p class="sensitive-data">{{ user_data.ssn }}</p>
                                 </div>
                             </div>
                             <div class="row">
@@ -118,19 +118,6 @@
                             <i class="fas fa-shield-alt mr-1"></i>
                             For security reasons, we only display partial information.
                         </p>
-                        
-                        <!-- Hidden comment with sensitive information -->
-                        <!-- 
-                            This comment shows how developers sometimes leave sensitive data in HTML comments.
-                            In real applications, attackers usually check source code for such information.
-                            
-                            CHALLENGE: Find these exposed credentials!
-                            User's full credit card: {{ user_data.credit_card }}
-                            User's full SSN: {{ user_data.ssn }}
-                            User's API Key: {{ user_data.api_key }}
-                            In real world, this would be a serious security issue.
-                            We should always review our code for sensitive data before deploying it.
-                        -->
                         
                         <div class="mt-4">
                             <h5>API Access</h5>
@@ -214,19 +201,8 @@
     <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
 
     <script type="text/javascript">
-        var userData = {
-            username: "{{ user.username }}",
-            apiKey: "{{ user_data.api_key }}" // Yeah it is necessary for this lab.
-        };
-        
-        localStorage.setItem('user_api_key', "{{ user_data.api_key }}");
-        
-        console.log("Sensitive data exposed in console - check browser dev tools!");
-        
-        // more bad practices
-        // function checkAdminStatus() {
-        //    const adminPassword = "super_secure_admin_pw123"; // Hard-coded credentials
-        // }
+        // Clear API keys stored in this browser by earlier versions of the lab.
+        localStorage.removeItem('user_api_key');
     </script>
 </body>
 </html>

@@ -6,8 +6,7 @@ from django.http import JsonResponse, HttpResponse
 from django.contrib import messages
 from .models import UserData
 from .forms import UserLoginForm, UserRegisterForm
-import random
-import string
+import secrets
 
 
 def index(request):
@@ -44,10 +43,36 @@ def login_view(request):
 
 
 def generate_api_key():
-    # generate a random api key
-    # I should probably use a better method but this works for now
-    chars = string.ascii_lowercase + string.digits
-    return "".join(random.choices(chars, k=16))  # 16 chars should be enough right?
+    return secrets.token_hex(16)
+
+
+def create_user_data(user):
+    # Only a hash of the API key is stored; the raw key is returned so it can
+    # be shown to the user once.
+    raw_key = generate_api_key()
+    user_data = UserData(
+        user=user,
+        credit_card="4111111111111111",  # test visa card number
+        ssn="123456789",  # not a real SSN
+    )
+    user_data.set_api_key(raw_key)
+    user_data.save()
+    return user_data, raw_key
+
+
+def get_or_create_user_data(user):
+    user_data = UserData.objects.filter(user=user).first()
+    if user_data is None:
+        user_data, _ = create_user_data(user)
+    return user_data
+
+
+def masked_user_data(user_data):
+    return {
+        "username": user_data.user.username,
+        "credit_card": user_data.masked_credit_card,
+        "ssn": user_data.masked_ssn,
+    }
 
 
 def register_view(request):
@@ -58,17 +83,14 @@ def register_view(request):
             password = form.cleaned_data.get("password1")
             user = User.objects.create_user(username=username, password=password)
 
-            # Creating sensitive data for the user
-            # Yeah i know this is dummy data but works for demo
-            UserData.objects.create(
-                user=user,
-                credit_card="4111111111111111",  # test visa card number lol
-                ssn="123456789",  # not a real SSN obvs
-                api_key=generate_api_key(),  # not very secure api key but whatever
-            )
+            _, raw_key = create_user_data(user)
 
             messages.success(
                 request, f"Account created for {username}! You can now log in."
+            )
+            messages.info(
+                request,
+                f"Your API key is {raw_key}. Store it now; it will not be shown again.",
             )
             return redirect("login")
     else:
@@ -79,49 +101,16 @@ def register_view(request):
 
 @login_required
 def profile_view(request):
-    # show user profile with some data masked
-    try:
-        user_data = UserData.objects.get(user=request.user)
-        # TODO: add audit logging here someday
-    except UserData.DoesNotExist:
-        # If no user data exists, create some dummy data for demo
-        # This should never happen but just in case
-        print(
-            f"Creating missing user data for {request.user.username}"
-        )  # debugging stuff
-        user_data = UserData.objects.create(
-            user=request.user,
-            credit_card="4111111111111111",  # test visa card number lol
-            ssn="123456789",  # not a real SSN obvs
-            api_key=generate_api_key(),  # not very secure api key but whatever
-        )
-    return render(request, "profile.html", {"user_data": user_data})
+    user_data = get_or_create_user_data(request.user)
+    return render(
+        request, "profile.html", {"user_data": masked_user_data(user_data)}
+    )
 
 
 @login_required
 def api_data_view(request):
-    # FIXME: this is insecure AF - just for demo purposes!!
-    # sends all user data as json - bad practice!!
-    try:
-        user_data = UserData.objects.get(user=request.user)
-    except UserData.DoesNotExist:
-        # If no user data exists, create some dummy data for demo
-        user_data = UserData.objects.create(
-            user=request.user,
-            credit_card="4111111111111111",  # test card number
-            ssn="123456789",  # demo SSN
-            api_key=generate_api_key(),  # simple api key
-        )
-
-    data = {
-        "username": request.user.username,
-        "credit_card": user_data.credit_card,
-        "ssn": user_data.ssn,
-        "api_key": user_data.api_key,
-    }
-    # Intentionally exposing sensitive data through API
-    # cuz we're teaching about data exposure, duh!
-    return JsonResponse(data)
+    user_data = get_or_create_user_data(request.user)
+    return JsonResponse(masked_user_data(user_data))
 
 
 # Intentionally insecure - for teaching purposes!
@@ -134,14 +123,7 @@ def all_users_data_view(request):
 
     all_users_data = []
     for user_data in UserData.objects.all():
-        all_users_data.append(
-            {
-                "username": user_data.user.username,
-                "credit_card": user_data.credit_card,  # Completely exposed! No masking!
-                "ssn": user_data.ssn,  # Sending full SSN - terrible practice!
-                "api_key": user_data.api_key,  # API keys should never be exposed like this
-            }
-        )
+        all_users_data.append(masked_user_data(user_data))
 
     # In a secure application, we would add:
     # if not request.user.is_authenticated or not request.user.is_staff:
