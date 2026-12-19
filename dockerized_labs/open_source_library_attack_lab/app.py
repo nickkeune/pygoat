@@ -137,7 +137,9 @@ def get_version_details(version):
 @app.route("/api/compare", methods=["POST"])
 def compare_versions():
     """Compare two versions side by side"""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     v1 = data.get("version1")
     v2 = data.get("version2")
 
@@ -256,4 +258,4 @@ def health_check():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5022, debug=True)
+    app.run(host="0.0.0.0", port=5022)
