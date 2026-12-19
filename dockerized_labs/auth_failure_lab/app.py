@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, make_response, redirect, url_for
+from flask import Flask, render_template, request, make_response, redirect, url_for, abort
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta
 from argon2 import PasswordHasher
@@ -7,6 +7,7 @@ import uuid
 import random
 import base64
 import json
+import os
 
 app = Flask("app")
 app.config["SECRET_KEY"] = "insecure-secret-key"  # Intentionally weak secret key
@@ -210,6 +211,8 @@ def lab3():
 
         username = request.form.get("username")
         password = request.form.get("password")
+        if password is None:
+            abort(400)
         password_hash = hashlib.sha256(password.encode()).hexdigest()
 
         if username in USERS and USERS[username]["password"] == password_hash:
@@ -235,4 +238,4 @@ def health_check():
 
 if __name__ == '__main__':
     init_db()
-    app.run(host="0.0.0.0", port=5007, debug=True)
+    app.run(host="0.0.0.0", port=5007, debug=os.environ.get("FLASK_DEBUG") == "1")
