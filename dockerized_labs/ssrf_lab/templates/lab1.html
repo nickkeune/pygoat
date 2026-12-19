@@ -14,19 +14,19 @@
             </div>
             <div style="display:flex;flex-direction:row;align-items:center;margin:15px">
                 <form method="post" action="/lab1">
-                    <input type="hidden" name="blog" value="blogs/blog1.txt">
+                    <input type="hidden" name="blog" value="1">
                     <button type="submit" class="btn btn-info">Blog 1</button>
                 </form>
                 <form method="post" action="/lab1">
-                    <input type="hidden" name="blog" value="blogs/blog2.txt">
+                    <input type="hidden" name="blog" value="2">
                     <button type="submit" class="btn btn-info">Blog 2</button>
                 </form>
                 <form method="post" action="/lab1">
-                    <input type="hidden" name="blog" value="blogs/blog3.txt">
+                    <input type="hidden" name="blog" value="3">
                     <button type="submit" class="btn btn-info">Blog 3</button>
                 </form>
                 <form method="post" action="/lab1">
-                    <input type="hidden" name="blog" value="blogs/blog4.txt">
+                    <input type="hidden" name="blog" value="4">
                     <button type="submit" class="btn btn-info">Blog 4</button>
                 </form>
             </div>
@@ -47,16 +47,18 @@
     <button class="coll2 btn btn-info" style="position: fixed; right:200px; bottom: 7px" onclick="toggleSourceCode()">View Code</button>
     <div id="sourceCode" class="lab code" style="display: none;">
         <pre>
+BLOG_FILES = {"1": "blog1.txt", "2": "blog2.txt", "3": "blog3.txt", "4": "blog4.txt"}
+
 def lab1():
     if request.method == 'POST':
-        file = request.form.get('blog')
+        file_name = BLOG_FILES.get(request.form.get('blog', ''))
+        if file_name is None:
+            return render_template('lab1.html', blog="No blog found")
         try:
-            # Vulnerable implementation - allows directory traversal
-            file_path = os.path.join(os.path.dirname(__file__), file)
-            with open(file_path, "r") as f:
+            with open(os.path.join(BLOG_DIR, file_name), "r") as f:
                 blog_content = f.read()
             return render_template('lab1.html', blog=blog_content)
-        except:
+        except OSError:
             return render_template('lab1.html', blog="No blog found")
     return render_template('lab1.html', blog="Read Blog About SSRF")
         </pre>

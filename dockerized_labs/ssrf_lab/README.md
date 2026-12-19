@@ -4,10 +4,8 @@ This is a deliberately vulnerable Flask application demonstrating Server-Side Re
 
 ## Vulnerabilities Demonstrated
 
-1. File Reading SSRF
-   - Path traversal vulnerability in file reading functionality
-   - No input validation on file paths
-   - Access to files outside intended directory
+1. File Reading (fixed)
+   - Blog selection now uses a fixed ID-to-file mapping, so form input cannot choose the file path
 
 2. URL SSRF
    - No URL validation
