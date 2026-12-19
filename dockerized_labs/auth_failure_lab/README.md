@@ -20,7 +20,7 @@ This lab demonstrates OWASP Top 10 vulnerability Identification and Authenticati
 3. Lab 3 - Session Management:
    - Uses UUID-based session tokens
    - Demonstrates session handling with database storage
-   - Pre-configured users with SHA256 hashed passwords
+   - Pre-configured users stored in the database with Argon2 hashed passwords
    - Allows session invalidation/logout
    - Vulnerable to session fixation
 
@@ -58,6 +58,14 @@ python app.py
 ```
 
 4. Access the lab at http://localhost:5007
+
+### Credentials
+
+No passwords are hardcoded. On every start the lab sets:
+
+- `AUTH_LAB_ADMIN_PASSWORD`: Lab 2 admin password. If unset, a random one is generated and printed to the container log.
+- `AUTH_LAB_LAB3_ADMIN_PASSWORD`: Lab 3 `Admin` password. If unset, a random one is generated and printed to the container log.
+- Lab 3 `User1`-`User3` get new random passwords, shown on the lab's index page.
 
 ## Warning
 
