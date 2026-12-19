@@ -1,9 +1,52 @@
 from flask import Flask, render_template, request
+import ast
+import operator
 import subprocess
 import os
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
+
+MAX_EXPRESSION_LENGTH = 100
+MAX_ABS_RESULT = 10 ** 12
+
+_BINARY_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+_UNARY_OPERATORS = {
+    ast.USub: operator.neg,
+}
+
+
+def _evaluate_node(node):
+    if isinstance(node, ast.Expression):
+        return _evaluate_node(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+        result = _BINARY_OPERATORS[type(node.op)](
+            _evaluate_node(node.left), _evaluate_node(node.right)
+        )
+    elif isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
+        result = _UNARY_OPERATORS[type(node.op)](_evaluate_node(node.operand))
+    else:
+        raise ValueError("Only numbers and + - * / operators are allowed")
+    if abs(result) > MAX_ABS_RESULT:
+        raise ValueError("Result is too large")
+    return result
+
+
+def safe_arithmetic_eval(expression):
+    if len(expression) > MAX_EXPRESSION_LENGTH:
+        raise ValueError("Expression is too long")
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError:
+        raise ValueError("Invalid expression")
+    return _evaluate_node(tree)
 
 
 @app.route("/")
@@ -44,11 +87,10 @@ def lab2():
     """Lab 2: Python eval() Code Execution"""
     if request.method == "POST":
         try:
-            # Intentionally vulnerable eval
             expression = request.form.get("val", "")
-            output = eval(expression)
+            output = safe_arithmetic_eval(expression)
             return render_template("lab2.html", output=str(output))
-        except Exception as e:
+        except (ValueError, ZeroDivisionError) as e:
             return render_template("lab2.html", output=str(e))
     return render_template("lab2.html")
 
