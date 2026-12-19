@@ -118,7 +118,9 @@ def api_check_dependencies():
 @app.route("/api/use-feature", methods=["POST"])
 def api_use_feature():
     """API endpoint to use application features"""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "error": "Invalid JSON body"}), 400
     feature = data.get("feature")
 
     if feature == "process_data":
@@ -195,4 +197,4 @@ def health_check():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5020, debug=True)
+    app.run(host="0.0.0.0", port=5020, debug=os.environ.get("FLASK_DEBUG") == "1")
