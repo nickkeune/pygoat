@@ -8,7 +8,7 @@ This is a deliberately vulnerable web application that demonstrates common authe
 2. Plain Text Password Storage
 3. Insecure Session Management
 4. Vulnerable "Remember Me" Functionality
-5. Predictable Password Reset Tokens
+5. Predictable Password Reset Tokens (fixed: random, hashed, expiring, single-use tokens sent out of band)
 6. No Brute Force Protection
 7. Debug Mode Enabled in Production
 

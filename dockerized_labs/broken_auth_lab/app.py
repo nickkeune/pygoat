@@ -9,7 +9,11 @@ from flask import (
 )
 import hashlib
 import json
+import os
+import secrets
+import smtplib
 from datetime import datetime, timedelta
+from email.message import EmailMessage
 import base64
 
 app = Flask(__name__)
@@ -29,8 +33,49 @@ users = {
     },
 }
 
-# Vulnerable: Storing reset tokens in memory
+# Maps sha256(token) -> {"username": ..., "expires": datetime}
 password_reset_tokens = {}
+RESET_TOKEN_TTL = timedelta(minutes=15)
+RESET_REQUESTED_MESSAGE = (
+    "If an account exists for that email, a password reset link has been sent."
+)
+
+
+def _hash_reset_token(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _get_valid_reset_entry(token):
+    token_hash = _hash_reset_token(token)
+    entry = password_reset_tokens.get(token_hash)
+    if not entry:
+        return None, token_hash
+    if entry["expires"] < datetime.utcnow():
+        password_reset_tokens.pop(token_hash, None)
+        return None, token_hash
+    return entry, token_hash
+
+
+def send_reset_email(email, reset_link):
+    mail_server = os.environ.get("MAIL_SERVER")
+    if not mail_server:
+        app.logger.warning(
+            "Password reset requested but MAIL_SERVER is not configured; "
+            "no email was sent."
+        )
+        return
+    message = EmailMessage()
+    message["Subject"] = "Password reset"
+    message["From"] = os.environ.get("MAIL_FROM", "no-reply@example.com")
+    message["To"] = email
+    message.set_content(
+        f"Use this link within 15 minutes to reset your password: {reset_link}"
+    )
+    try:
+        with smtplib.SMTP(mail_server, int(os.environ.get("MAIL_PORT", "25"))) as smtp:
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException):
+        app.logger.exception("Failed to send password reset email")
 
 
 @app.route("/")
@@ -96,27 +141,50 @@ def register():
 def reset_password():
     email = request.form.get("email")
 
-    # Vulnerable: Password reset token generation
     for username, user_data in users.items():
-        if user_data["email"] == email:
-            # Vulnerable: Predictable token generation
-            token = hashlib.md5(f"{email}:{datetime.now()}".encode()).hexdigest()
-            password_reset_tokens[token] = username
+        if email and user_data["email"] == email:
+            for token_hash, entry in list(password_reset_tokens.items()):
+                if entry["username"] == username:
+                    del password_reset_tokens[token_hash]
+            token = secrets.token_urlsafe(32)
+            password_reset_tokens[_hash_reset_token(token)] = {
+                "username": username,
+                "expires": datetime.utcnow() + RESET_TOKEN_TTL,
+            }
+            reset_link = url_for("reset_form", token=token, _external=True)
+            send_reset_email(email, reset_link)
+            break
 
-            # In a real application, this would send an email
-            # Vulnerable: Token exposed in response
-            flash(f"Password reset link: /reset/{token}")
-            return redirect(url_for("lab"))
-
-    flash("Email not found")
+    flash(RESET_REQUESTED_MESSAGE)
     return redirect(url_for("lab"))
 
 
 @app.route("/reset/<token>")
 def reset_form(token):
-    if token in password_reset_tokens:
+    entry, _ = _get_valid_reset_entry(token)
+    if entry:
         return render_template("reset.html", token=token)
-    return "Invalid token"
+    return "Invalid or expired token", 400
+
+
+@app.route("/reset/<token>/confirm", methods=["POST"])
+def reset_confirm(token):
+    entry, token_hash = _get_valid_reset_entry(token)
+    if not entry:
+        return "Invalid or expired token", 400
+
+    new_password = request.form.get("new_password")
+    if not new_password or new_password != request.form.get("confirm_password"):
+        flash("Passwords do not match")
+        return redirect(url_for("reset_form", token=token))
+
+    password_reset_tokens.pop(token_hash, None)
+    username = entry["username"]
+    if username not in users:
+        return "Invalid or expired token", 400
+    users[username]["password"] = new_password
+    flash("Password has been reset")
+    return redirect(url_for("lab"))
 
 
 @app.route("/dashboard")
