@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import docker
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 
 from challenge.models import Challenge, Lab, UserChallenge
 from challenge.views import _ensure_image_built, _resolve_build_path, _user_lab_lock, wait_for_health
@@ -221,7 +221,7 @@ class LabQuotaTests(TestCase):
         client.containers.get.side_effect = docker.errors.NotFound("x")
         new = client.containers.create.return_value
         new.attrs = {"State": {"Health": {"Status": "healthy"}}}
-        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        resp = self.client.post("/challenge/start-lab/xss_lab/")
         self.assertEqual(resp.status_code, 200, resp.content)
         new.put_archive.assert_called_once()
         new.start.assert_called_once()
@@ -234,7 +234,7 @@ class LabQuotaTests(TestCase):
         existing = self._container("lab-carol-xss_lab", "exited")
         existing.attrs = {"State": {"Health": {"Status": "unhealthy"}}}
         client.containers.get.return_value = existing
-        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        resp = self.client.post("/challenge/start-lab/xss_lab/")
         self.assertEqual(resp.status_code, 500)
         existing.start.assert_called_once()
         existing.stop.assert_called_once()
@@ -247,4 +247,32 @@ class LabQuotaTests(TestCase):
         get_client.return_value.containers.list.return_value = [
             self._container("lab-carol-sql_injection_lab", "running")
         ]
-        self.assertEqual(self.client.get("/challenge/start-lab/xss_lab/").status_code, 429)
+        self.assertEqual(self.client.post("/challenge/start-lab/xss_lab/").status_code, 429)
+
+
+class LabStateChangeMethodTests(TestCase):
+    urls = [
+        "/challenge/start-lab/xss_lab/",
+        "/challenge/stop-labs/",
+        "/challenge/stop-lab/xss_lab/",
+    ]
+
+    def setUp(self):
+        self.user = User.objects.create_user("dave", password="pw")
+
+    @patch("challenge.views.get_docker_client")
+    def test_get_is_rejected(self, get_client):
+        self.client.force_login(self.user)
+        for url in self.urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 405)
+        get_client.assert_not_called()
+
+    @patch("challenge.views.get_docker_client")
+    def test_post_without_csrf_token_is_rejected(self, get_client):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        for url in self.urls:
+            with self.subTest(url=url):
+                self.assertEqual(client.post(url).status_code, 403)
+        get_client.assert_not_called()

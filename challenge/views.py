@@ -1,5 +1,6 @@
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 from django.views.generic import View
 from .models import Challenge, UserChallenge, Lab
 from scoring.services import start_tracking, complete_tracking
@@ -346,6 +347,7 @@ def wait_for_health(container, timeout=60, remove_on_failure=True):
 
         time.sleep(1)
 
+@require_POST
 def start_lab(request, lab_image_name):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)
@@ -453,6 +455,7 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
     return container
 
 
+@require_POST
 def stop_user_labs(request):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)
@@ -507,6 +510,7 @@ def list_user_labs(request):
         return JsonResponse({'status': 'error', 'message': str(e)}, status=500)
 
 
+@require_POST
 def stop_lab(request, lab_image_name):
     if not request.user.is_authenticated:
         return JsonResponse({'status': 'error', 'message': 'Authentication required'}, status=401)

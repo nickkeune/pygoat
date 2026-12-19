@@ -126,7 +126,12 @@ async function launchLab(imageName) {
   }
 
   try {
-    const response = await fetch(`/challenge/start-lab/${imageName}/`);
+    const response = await fetch(`/challenge/start-lab/${imageName}/`, {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': getCookie('csrftoken')
+      }
+    });
 
     if (response.status === 401) {
       statusSpinner.style.display = 'none';
