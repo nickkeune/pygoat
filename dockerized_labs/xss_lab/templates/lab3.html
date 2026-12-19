@@ -22,10 +22,8 @@
                 <h4>Filtered Result:</h4>
                 <pre>{{ code }}</pre>
 
-                {# Vulnerable: Code is evaluated in script tag #}
                 <script>
-                    // LAB 3 JS CODE
-                    {{ code }}
+                    var filteredCode = {{ code|tojson }};
                 </script>
             </div>
             {% endif %}
