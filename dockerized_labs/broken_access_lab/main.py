@@ -39,9 +39,11 @@ def lab_login():
             message="Welcome Admin! Secret key: ADMIN_KEY_123",
         )
 
-    if request.method == "POST":
-        username = request.form.get("username")
-        password = request.form.get("password")
+    if request.method != "POST":
+        return render_template("lab.html")
+
+    username = request.form.get("username")
+    password = request.form.get("password")
 
     if username in users and users[username].password == password:
         user = users[username]
@@ -67,4 +69,5 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8080, debug=True) 
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
+    app.run(host='0.0.0.0', port=8080, debug=debug)
