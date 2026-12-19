@@ -68,7 +68,7 @@ def safe_arithmetic_eval(expression):
         raise ValueError(
             f"Expression must be at most {MAX_EXPRESSION_LENGTH} characters"
         )
-    return _evaluate_node(ast.parse(expression, mode="eval").body)
+    return _evaluate_node(ast.parse(expression.strip(), mode="eval").body)
 
 
 @app.route("/lab2", methods=["GET", "POST"])
