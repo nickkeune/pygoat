@@ -2,7 +2,7 @@ services:
   security_headers_lab:
     build: .
     ports:
-      - "5011:5011"
+      - "127.0.0.1:5011:5011"
     environment:
       - FLASK_APP=app.py
       - FLASK_ENV=development

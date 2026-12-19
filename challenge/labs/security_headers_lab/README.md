@@ -46,15 +46,15 @@ You're testing SecureBank's online banking application that processes money tran
    - See how user clicks could trigger hidden actions
 
 ### Demo Accounts
-```
-Username: john_doe
-Password: password123
-Balance: ₹25,000
+| Username | Balance |
+|----------|---------|
+| john_doe | ₹25,000 |
+| jane_smith | ₹15,000 |
 
-Username: jane_smith  
-Password: securepass
-Balance: ₹15,000
-```
+Passwords are generated randomly each time the lab starts and shown on the lab's home and login pages.
+To use fixed passwords instead, set `SECURITY_HEADERS_LAB_JOHN_DOE_PASSWORD` and
+`SECURITY_HEADERS_LAB_JANE_SMITH_PASSWORD`; passwords set this way are not displayed.
+Only password hashes are kept in memory for authentication, and repeated failed logins are temporarily locked out.
 
 ### Malicious Page Structure
 ```html

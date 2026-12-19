@@ -8,29 +8,97 @@ from flask import (
     jsonify,
     make_response,
 )
+import os
+import secrets
+import threading
+import time
 import uuid
 from datetime import datetime
+
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.secret_key = "security_headers_secret_key_2024"
 
-USERS = {
-    "john_doe": {
+SEED_USERS = [
+    {
         "username": "john_doe",
-        "password": "password123",
         "full_name": "John Doe",
         "account_number": "****1234",
         "balance": 25000.00,
     },
-    "jane_smith": {
+    {
         "username": "jane_smith",
-        "password": "securepass",
         "full_name": "Jane Smith",
         "account_number": "****5678",
         "balance": 15000.00,
     },
-}
+]
+
+USERS = {}
+# Passwords generated for this instance, shown on the lab's own pages so its owner can log in.
+# Passwords supplied via environment variables are never displayed.
+DEMO_CREDENTIALS = []
+
+for _seed in SEED_USERS:
+    _env_name = f"SECURITY_HEADERS_LAB_{_seed['username'].upper()}_PASSWORD"
+    _password = os.environ.get(_env_name)
+    if not _password:
+        _password = secrets.token_urlsafe(12)
+        DEMO_CREDENTIALS.append(
+            {
+                "username": _seed["username"],
+                "password": _password,
+                "balance": _seed["balance"],
+            }
+        )
+    USERS[_seed["username"]] = {
+        **_seed,
+        "password_hash": generate_password_hash(_password),
+    }
+del _seed, _env_name, _password
+
+_DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
+MAX_FAILED_LOGINS = 5
+LOGIN_LOCKOUT_SECONDS = 300
+_failed_logins = {}
+_failed_logins_lock = threading.Lock()
+
 TRANSACTIONS = []
+
+
+def _login_key(username):
+    return f"{request.remote_addr}:{username}"
+
+
+def _is_locked_out(key):
+    with _failed_logins_lock:
+        entry = _failed_logins.get(key)
+        if not entry:
+            return False
+        count, first_failure = entry
+        if time.monotonic() - first_failure > LOGIN_LOCKOUT_SECONDS:
+            del _failed_logins[key]
+            return False
+        return count >= MAX_FAILED_LOGINS
+
+
+def _record_failed_login(key):
+    with _failed_logins_lock:
+        count, first_failure = _failed_logins.get(key, (0, time.monotonic()))
+        _failed_logins[key] = (count + 1, first_failure)
+
+
+def _verify_credentials(username, password):
+    user = USERS.get(username)
+    password_hash = user["password_hash"] if user else _DUMMY_PASSWORD_HASH
+    return check_password_hash(password_hash, password) and user is not None
+
+
+@app.context_processor
+def inject_demo_credentials():
+    return {"demo_credentials": DEMO_CREDENTIALS}
 
 
 def init_session():
@@ -75,11 +143,24 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()
 
-        if username in USERS and USERS[username]["password"] == password:
+        key = _login_key(username)
+        if _is_locked_out(key):
+            return (
+                render_template(
+                    "login.html",
+                    error="Too many failed login attempts. Try again later.",
+                ),
+                429,
+            )
+
+        if _verify_credentials(username, password):
+            with _failed_logins_lock:
+                _failed_logins.pop(key, None)
             session["user"] = username
             session.modified = True
             return redirect(url_for("dashboard"))
         else:
+            _record_failed_login(key)
             return render_template("login.html", error="Invalid username or password")
 
     return render_template("login.html")
@@ -225,9 +306,11 @@ def demo_iframe():
     init_session()
     return render_template("demo_iframe.html")
 
+
 @app.route("/health")
 def health_check():
     return "OK", 200
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5011, debug=True)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5011, debug=True)
