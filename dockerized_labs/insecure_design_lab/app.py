@@ -1,5 +1,6 @@
 from flask import Flask, render_template, request, flash, redirect, url_for, session
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from datetime import datetime
 import string
 import random
@@ -26,6 +27,14 @@ class Ticket(db.Model):
     ticket_code = db.Column(db.String(10), unique=True, nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+def lock_user_tickets(user_id):
+    """Serialize ticket claims so the quota check and insert are atomic."""
+    if db.engine.dialect.name == "sqlite":
+        db.session.execute(text("BEGIN IMMEDIATE"))
+    else:
+        User.query.filter_by(id=user_id).with_for_update().one()
 
 
 def gen_ticket():
@@ -103,15 +112,18 @@ def lab():
             try:
                 count = request.form.get("count", type=int)
                 if count:
-                    user_ticket_count = len(user.tickets)
+                    lock_user_tickets(user.id)
+                    user_ticket_count = Ticket.query.filter_by(user_id=user.id).count()
                     if (user_ticket_count + count) <= 5:
                         for _ in range(count):
                             ticket = Ticket(ticket_code=gen_ticket(), user_id=user.id)
                             db.session.add(ticket)
                         db.session.commit()
                     else:
+                        db.session.rollback()
                         error = "You can have at most 5 tickits"
             except:
+                db.session.rollback()
                 error = "Invalid input"
 
         # Use ticket
