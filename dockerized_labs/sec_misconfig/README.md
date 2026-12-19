@@ -12,9 +12,10 @@ This lab demonstrates OWASP Top 10 vulnerability Security Misconfiguration.
    - Debug=True setting exposes stack traces
    - Goal is to trigger a 500 error to access sensitive data
 
-3. Lab 3: JWT Cookie Authentication
-   - Uses JWT tokens for authentication
-   - Cookie-based admin access
+3. Lab 3: JWT Authentication
+   - The role is taken from the server-side user record, never from the request
+   - Tokens are signed with `JWT_SECRET_KEY` (at least 32 bytes, e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`); if it is unset or shorter, a random key is generated at startup
+   - Set `LAB3_ADMIN_PASSWORD` to enable the `admin` account; without it no admin token can be issued
 
 ## Setup Instructions
 

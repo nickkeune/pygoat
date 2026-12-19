@@ -8,8 +8,9 @@
 <div class="box">
     <h4>JWT Token Misconfiguration</h4>
     <p class="bp">
-        This lab demonstrates how misconfigured JWT tokens can be manipulated.
-        Try to modify the token to gain admin access.
+        This lab demonstrates JWT token handling. The server assigns the role from its
+        own user records and signs tokens with a strong secret loaded from the environment,
+        so editing the token or the request does not grant admin access.
     </p>
     
     <div class="section">
@@ -18,8 +19,8 @@
             <input type="text" id="username" class="form-control">
         </div>
         <div class="form-group">
-            <label for="role">Role:</label>
-            <input type="text" id="role" class="form-control" value="user" readonly>
+            <label for="password">Password:</label>
+            <input type="password" id="password" class="form-control">
         </div>
         <button class="btn btn-info" onclick="getToken()">Get Token</button>
     </div>
@@ -42,32 +43,37 @@
         <pre class="code">
     @app.route('/lab3/get-token', methods=['POST'])
     def get_token():
-        data = request.get_json()
-        username = data.get('username', '')
-        role = data.get('role', 'user')
-        
-        # Using a weak secret key (misconfiguration)
-        secret = 'secret123'
-        
+        data = request.get_json(silent=True) or {}
+        username = str(data.get('username', ''))
+        password = str(data.get('password', ''))
+
+        # Role comes from the server-side user record, never the request
+        user = LAB3_USERS.get(username)
+        if user is not None:
+            if not check_password_hash(user['password_hash'], password):
+                return jsonify({'error': 'Invalid credentials'}), 401
+            role = user['role']
+        else:
+            role = 'user'
+
         token = jwt.encode(
             {
                 'username': username,
                 'role': role,
                 'exp': datetime.utcnow() + timedelta(hours=1)
             },
-            secret,
+            JWT_SECRET,  # >= 32 random bytes from JWT_SECRET_KEY
             algorithm='HS256'
         )
         return jsonify({'token': token})
 
     @app.route('/lab3/verify-token', methods=['POST'])
     def verify_token():
-        token = request.get_json().get('token', '')
-        secret = 'secret123'
-        
+        token = (request.get_json(silent=True) or {}).get('token', '')
+
         try:
-            payload = jwt.decode(token, secret, algorithms=['HS256'])
-            if payload['role'] == 'admin':
+            payload = jwt.decode(token, JWT_SECRET, algorithms=['HS256'])
+            if payload.get('role') == 'admin':
                 return jsonify({
                     'message': 'Success! You gained admin access.',
                     'payload': payload
@@ -86,18 +92,25 @@
 <script>
 function getToken() {
     const username = document.getElementById('username').value;
-    const role = document.getElementById('role').value;
+    const password = document.getElementById('password').value;
     
     fetch('/lab3/get-token', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify({username, role})
+        body: JSON.stringify({username, password})
     })
     .then(response => response.json())
     .then(data => {
-        document.getElementById('token').value = data.token;
+        document.getElementById('token').value = data.token || '';
+        if (data.error) {
+            document.getElementById('result').innerHTML = '';
+            const alert = document.createElement('div');
+            alert.className = 'alert alert-danger';
+            alert.textContent = data.error;
+            document.getElementById('result').appendChild(alert);
+        }
     });
 }
 

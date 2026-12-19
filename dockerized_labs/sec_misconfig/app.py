@@ -1,10 +1,32 @@
 from flask import Flask, render_template, request, jsonify
 import os
+import secrets
 import traceback
 import jwt
 from datetime import datetime, timedelta
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+
+MIN_JWT_SECRET_BYTES = 32
+
+
+def load_jwt_secret():
+    secret = os.environ.get("JWT_SECRET_KEY", "")
+    if len(secret.encode()) >= MIN_JWT_SECRET_BYTES:
+        return secret
+    return secrets.token_urlsafe(MIN_JWT_SECRET_BYTES)
+
+
+JWT_SECRET = load_jwt_secret()
+
+# Server-side user records for Lab 3. Unregistered usernames get the "user" role.
+LAB3_USERS = {}
+if os.environ.get("LAB3_ADMIN_PASSWORD"):
+    LAB3_USERS["admin"] = {
+        "password_hash": generate_password_hash(os.environ["LAB3_ADMIN_PASSWORD"]),
+        "role": "admin",
+    }
 app.debug = True  # Intentionally enabled for Lab 2
 
 # Sensitive data for Lab 2
@@ -90,12 +112,17 @@ def lab3():
 
 @app.route("/lab3/get-token", methods=["POST"])
 def get_token():
-    data = request.get_json()
-    username = data.get("username", "")
-    role = data.get("role", "user")
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username", ""))
+    password = str(data.get("password", ""))
 
-    # Using a weak secret key (misconfiguration)
-    secret = "secret123"
+    user = LAB3_USERS.get(username)
+    if user is not None:
+        if not check_password_hash(user["password_hash"], password):
+            return jsonify({"error": "Invalid credentials"}), 401
+        role = user["role"]
+    else:
+        role = "user"
 
     token = jwt.encode(
         {
@@ -103,7 +130,7 @@ def get_token():
             "role": role,
             "exp": datetime.utcnow() + timedelta(hours=1),
         },
-        secret,
+        JWT_SECRET,
         algorithm="HS256",
     )
     return jsonify({"token": token})
@@ -111,11 +138,10 @@ def get_token():
 
 @app.route("/lab3/verify-token", methods=["POST"])
 def verify_token():
-    token = request.get_json().get("token", "")
-    secret = "secret123"
+    token = (request.get_json(silent=True) or {}).get("token", "")
     try:
-        payload = jwt.decode(token, secret, algorithms=["HS256"])
-        if payload["role"] == "admin":
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        if payload.get("role") == "admin":
             return jsonify(
                 {"message": "Success! You gained admin access.", "payload": payload}
             )
