@@ -1,6 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, flash
 import logging
-from datetime import datetime
+from logging.handlers import RotatingFileHandler
 import os
 
 app = Flask(__name__)
@@ -15,10 +15,28 @@ logging.basicConfig(
 users = {"admin": {"password": "secretpass123", "role": "admin", "failed_attempts": 0}}
 
 
+MAX_LOGGED_VALUE_LENGTH = 100
+
+lab_logger = logging.getLogger("insufficient_logging_lab")
+lab_logger.setLevel(logging.INFO)
+lab_logger.propagate = False
+_lab_handler = RotatingFileHandler("app.log", maxBytes=1_000_000, backupCount=3)
+_lab_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
+lab_logger.addHandler(_lab_handler)
+
+
+def sanitize_for_log(value):
+    """Escape control characters so user input cannot forge log lines."""
+    text = str(value)[:MAX_LOGGED_VALUE_LENGTH]
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in text
+    )
+
+
 def log_to_file(message):
     """Basic logging function (intentionally insufficient)"""
-    with open("app.log", "a") as f:
-        f.write(f"{datetime.now()} - {message}\n")
+    lab_logger.info(message)
 
 
 @app.route("/")
@@ -42,7 +60,7 @@ def lab1_login():
         return redirect(url_for("lab2"))
     else:
         # Failed case - minimal logging
-        log_to_file(f"Login failed for username: {username}")
+        log_to_file(f"Login failed for username: {sanitize_for_log(username)}")
         return render_template("lab1.html", error="Invalid credentials")
 
 
