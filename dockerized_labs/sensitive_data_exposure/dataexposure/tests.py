@@ -23,8 +23,7 @@ class AllUsersDataViewTests(TestCase):
 
     def test_anonymous_request_is_rejected(self):
         response = self.client.get(self.url)
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("login"), response["Location"])
+        self.assertEqual(response.status_code, 403)
         self.assertNotIn(b"4111111111111111", response.content)
 
     def test_non_staff_user_gets_403(self):

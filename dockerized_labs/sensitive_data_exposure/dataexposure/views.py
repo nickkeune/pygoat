@@ -131,9 +131,8 @@ def _mask(value, visible=4):
     return "*" * (len(value) - visible) + value[-visible:]
 
 
-@login_required
 def all_users_data_view(request):
-    if not request.user.is_staff:
+    if not (request.user.is_authenticated and request.user.is_staff):
         return JsonResponse({"error": "Forbidden"}, status=403)
 
     all_users_data = [
