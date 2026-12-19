@@ -23,13 +23,13 @@
     </div>
     
     {% if response %}
-        <div style="width:70%;overflow:scroll;background-color:#000">{{response | safe}}</div>
+        <div style="width:70%;overflow:scroll;background-color:#000"><pre style="color:#fff;white-space:pre-wrap">{{ response }}</pre></div>
     {% endif %}
 </div>
 
 <button class="coll2 btn btn-info" style="position: fixed; right:330px; bottom: 7px" onclick="toggleHint()">Hint</button>
 <div id="hint" class="lab code" style="display: none;">
-    Try to access the /internal endpoint from localhost
+    Only public http/https URLs are fetched; internal, loopback and private addresses are refused
 </div>
 
 <button class="coll2 btn btn-info" style="position: fixed; right:200px; bottom: 7px" onclick="toggleSourceCode()">View Code</button>
@@ -41,11 +41,15 @@ def lab2():
     if request.method == 'POST':
         url = request.form.get('url')
         try:
-            # Vulnerable implementation - no URL validation
-            response = requests.get(url)
-            return render_template('lab2.html', response=response.text)
-        except:
+            # http/https only; the host is resolved and rejected if any address
+            # is loopback, private, link-local or otherwise non-public. The
+            # request is pinned to the validated IP and redirects are not followed.
+            body = fetch_public_url(url)
+        except UnsafeURLError as exc:
+            return render_template('lab2.html', error=str(exc))
+        except Exception:
             return render_template('lab2.html', error="Invalid URL")
+        return render_template('lab2.html', response=body)
     return render_template('lab2.html')
 
 @app.route('/internal')

@@ -9,10 +9,10 @@ This is a deliberately vulnerable Flask application demonstrating Server-Side Re
    - No input validation on file paths
    - Access to files outside intended directory
 
-2. URL SSRF
-   - No URL validation
-   - Ability to access internal services
-   - No restrictions on URL schemes or destinations
+2. URL SSRF (hardened)
+   - Only `http`/`https` URLs are fetched
+   - Hosts resolving to loopback, private, link-local or other non-public addresses are refused
+   - The request is pinned to the validated IP, redirects are not followed, and the response is shown as escaped text
 
 
 ## Running the Lab
