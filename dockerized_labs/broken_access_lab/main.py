@@ -1,6 +1,9 @@
 from flask import Flask, render_template, request, make_response, redirect, url_for
 from dataclasses import dataclass
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError, InvalidHash
 import os
+import secrets
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
@@ -9,15 +12,30 @@ app.secret_key = os.urandom(24)
 @dataclass
 class User:
     username: str
-    password: str
+    password_hash: str
     is_admin: bool = False
 
 
-# Hardcoded users for demonstration
+password_hasher = PasswordHasher()
+
+# The admin password is never stored in source: it comes from the environment
+# or is generated at startup, and only its Argon2 hash is kept in memory.
+admin_password = os.environ.get("BROKEN_ACCESS_ADMIN_PASSWORD") or secrets.token_urlsafe(24)
+
 users = {
-    "jack": User("jack", "jacktheripper", False),
-    "admin": User("admin", "admin_pass", True),
+    "jack": User("jack", password_hasher.hash("jacktheripper"), False),
+    "admin": User("admin", password_hasher.hash(admin_password), True),
 }
+del admin_password
+
+
+def verify_password(user, password):
+    if not password:
+        return False
+    try:
+        return password_hasher.verify(user.password_hash, password)
+    except (VerificationError, InvalidHash):
+        return False
 
 
 @app.route("/")
@@ -43,7 +61,7 @@ def lab_login():
         username = request.form.get("username")
         password = request.form.get("password")
 
-    if username in users and users[username].password == password:
+    if username in users and verify_password(users[username], password):
         user = users[username]
         response = make_response(
             render_template(
