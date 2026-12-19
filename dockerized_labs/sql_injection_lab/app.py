@@ -1,18 +1,24 @@
 from flask import Flask, render_template, request
 import sqlite3
-import os
-from pathlib import Path
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
+app.config.setdefault("DATABASE", "database.db")
+
+ADMIN_PASSWORD = "65079b006e85a7e798abecb99e47c154"  # Original lab's admin password
+HASH_PREFIX = "pbkdf2:"
+_DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
+
+
+def get_db():
+    return sqlite3.connect(app.config["DATABASE"])
 
 
 def init_db():
-    db_path = Path("./database.db")
-    if not db_path.exists():
-        conn = sqlite3.connect("database.db")
+    conn = get_db()
+    try:
         c = conn.cursor()
-        # Create users table
         c.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -21,13 +27,38 @@ def init_db():
             )
         """
         )
-        # Insert admin user
         c.execute(
-            "INSERT OR REPLACE INTO users (username, password) VALUES (?, ?)",
-            ("admin", "65079b006e85a7e798abecb99e47c154"),
-        )  # Original lab's admin password
+            "INSERT OR IGNORE INTO users (username, password) VALUES (?, ?)",
+            ("admin", generate_password_hash(ADMIN_PASSWORD)),
+        )
+        # Upgrade any legacy plaintext passwords to salted hashes
+        rows = c.execute("SELECT username, password FROM users").fetchall()
+        for username, stored in rows:
+            if not stored.startswith(HASH_PREFIX):
+                c.execute(
+                    "UPDATE users SET password = ? WHERE username = ?",
+                    (generate_password_hash(stored), username),
+                )
         conn.commit()
+    finally:
         conn.close()
+
+
+def authenticate(username, password):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT username, password FROM users WHERE username = ?", (username,)
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if row is None:
+        check_password_hash(_DUMMY_HASH, password)
+        return None
+    if check_password_hash(row[1], password):
+        return row[0]
+    return None
 
 
 @app.route("/")
@@ -41,32 +72,20 @@ def health_check():
 
 @app.route('/lab', methods=['GET', 'POST'])
 def lab():
-    """Lab page with the vulnerable login form"""
+    """Lab page with the login form"""
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
 
-        # Vulnerable SQL query construction (intentional)
-        sql_query = (
-            f"SELECT * FROM users WHERE username='{username}' AND password='{password}'"
-        )
-
         try:
-            conn = sqlite3.connect("database.db")
-            c = conn.cursor()
-            result = c.execute(sql_query).fetchone()
-            conn.close()
+            user = authenticate(username, password)
+        except sqlite3.Error:
+            app.logger.exception("Database error during login")
+            return render_template("lab.html", error="An error occurred. Please try again.")
 
-            if result:
-                return render_template("lab.html", logged_in_user=result[0])
-            else:
-                return render_template(
-                    "lab.html",
-                    error="Invalid username or password",
-                    sql_query=sql_query,
-                )
-        except sqlite3.Error as e:
-            return render_template("lab.html", error=str(e), sql_query=sql_query)
+        if user:
+            return render_template("lab.html", logged_in_user=user)
+        return render_template("lab.html", error="Invalid username or password")
 
     return render_template("lab.html")
 
