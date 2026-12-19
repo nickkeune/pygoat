@@ -65,8 +65,10 @@ def lab():
                     error="Invalid username or password",
                     sql_query=sql_query,
                 )
-        except sqlite3.Error as e:
-            return render_template("lab.html", error=str(e), sql_query=sql_query)
+        except (sqlite3.Error, sqlite3.Warning):
+            return render_template(
+                "lab.html", error="Database error", sql_query=sql_query
+            )
 
     return render_template("lab.html")
 
@@ -75,4 +77,4 @@ if __name__ == "__main__":
     # Initialize database
     init_db()
 
-    app.run(host="0.0.0.0", port=5012, debug=True)
+    app.run(host="0.0.0.0", port=5012, debug=os.environ.get("FLASK_DEBUG") == "1")

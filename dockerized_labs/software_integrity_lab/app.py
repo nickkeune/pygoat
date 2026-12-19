@@ -87,4 +87,4 @@ if __name__ == '__main__':
     with open(static_dir / "fake.txt", "w") as f:
         f.write("This is a fake file that could contain malicious code.")
 
-    app.run(host="0.0.0.0", port=5011, debug=True)
+    app.run(host="0.0.0.0", port=5011, debug=os.environ.get("FLASK_DEBUG") == "1")
