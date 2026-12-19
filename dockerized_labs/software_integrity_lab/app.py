@@ -1,23 +1,10 @@
-from flask import Flask, render_template, request, make_response, send_from_directory
-import base64
-import pickle
+from flask import Flask, render_template, request, session, send_from_directory
 import os
-from dataclasses import dataclass
+import secrets
 from pathlib import Path
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "your-secret-key-here"
-
-
-# For Lab 1 - Pickle Deserialization
-@dataclass
-class TestUser:
-    admin: int = 0
-
-
-# Create the initial pickled user data
-pickled_user = pickle.dumps(TestUser())
-encoded_user = base64.b64encode(pickled_user)
+app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
 
 
 @app.route("/")
@@ -29,29 +16,10 @@ def index():
 @app.route("/lab1")
 def lab1():
     """Lab 1: Insecure Deserialization"""
-    response = render_template("lab1.html", message="Only Admins can see this page")
-    token = request.cookies.get("token")
-
-    if token is None:
-        token = encoded_user
-        response = make_response(
-            render_template("lab1.html", message="Only Admins can see this page")
-        )
-        response.set_cookie(key="token", value=token.decode("utf-8"))
-    else:
-        try:
-            token = base64.b64decode(token)
-            admin = pickle.loads(
-                token
-            )  # Intentionally vulnerable to pickle deserialization
-            if admin.admin == 1:
-                response = render_template(
-                    "lab1.html", message="Welcome Admin, SECRETKEY:ADMIN123"
-                )
-        except Exception as e:
-            response = render_template("lab1.html", error=str(e))
-
-    return response
+    session.setdefault("admin", 0)
+    if session["admin"] == 1:
+        return render_template("lab1.html", message="Welcome Admin, SECRETKEY:ADMIN123")
+    return render_template("lab1.html", message="Only Admins can see this page")
 
 
 @app.route("/lab2")
@@ -71,11 +39,13 @@ def serve_file(filename):
         "static", filename, as_attachment=True, download_name=filename
     )
 
+
 @app.route("/health")
 def health_check():
     return "OK", 200
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     # Ensure static files exist
     static_dir = Path("./static")
     static_dir.mkdir(exist_ok=True)
@@ -87,4 +57,4 @@ if __name__ == '__main__':
     with open(static_dir / "fake.txt", "w") as f:
         f.write("This is a fake file that could contain malicious code.")
 
-    app.run(host="0.0.0.0", port=5011, debug=True)
+    app.run(host="0.0.0.0", port=5011)

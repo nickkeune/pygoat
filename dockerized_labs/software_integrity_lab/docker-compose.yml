@@ -2,8 +2,6 @@ services:
   software_integrity_lab:
     build: .
     ports:
-      - "5011:5011"
-    volumes:
-      - .:/app
+      - "127.0.0.1:5011:5011"
     environment:
-      - FLASK_ENV=development
+      - FLASK_SECRET_KEY
