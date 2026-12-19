@@ -18,30 +18,28 @@ def index():
 @app.route("/lab1")
 def lab1():
     """Lab 1: Insecure Deserialization"""
-    response = render_template("lab1.html", message="Only Admins can see this page")
+    message = "Only Admins can see this page"
     token = request.cookies.get("token")
+    user = None
+    error = None
 
-    if token is None:
-        response = make_response(
-            render_template("lab1.html", message="Only Admins can see this page")
-        )
+    if token is not None:
+        try:
+            user = token_serializer.loads(token)
+        except BadSignature:
+            error = "Invalid token"
+
+    if isinstance(user, dict) and user.get("admin") == 1:
+        message = "Welcome Admin, SECRETKEY:ADMIN123"
+
+    response = make_response(render_template("lab1.html", message=message, error=error))
+    if user is None:
         response.set_cookie(
             key="token",
             value=token_serializer.dumps({"admin": 0}),
             httponly=True,
             samesite="Lax",
         )
-    else:
-        try:
-            user = token_serializer.loads(token)
-        except BadSignature:
-            response = render_template("lab1.html", error="Invalid token")
-        else:
-            if isinstance(user, dict) and user.get("admin") == 1:
-                response = render_template(
-                    "lab1.html", message="Welcome Admin, SECRETKEY:ADMIN123"
-                )
-
     return response
 
 
