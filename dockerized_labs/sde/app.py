@@ -1,20 +1,20 @@
+import os
+import secrets
+
 from flask import Flask, render_template
 
 app = Flask(__name__)
 
-# Sensitive config data
-app.config["SECRET_KEY"] = "your-secret-key-here-not-very-secure"
-app.config["DEBUG"] = True
-app.config["DATABASE_URI"] = (
-    "postgresql://admin:password123@localhost:5432/sensitive_db"
-)
-app.config["API_KEY"] = "sk-1234567890abcdef"
-app.config["PRIVATE_KEY"] = "private-key-content-here"
-app.config["TOKEN"] = "access-token-xyz789"
-app.config["SIGNATURE"] = "signature-secret-key"
-app.config["PASS"] = "admin-password-123"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+for _name in ("DATABASE_URI", "API_KEY", "PRIVATE_KEY", "TOKEN", "SIGNATURE", "PASS"):
+    if os.environ.get(_name):
+        app.config[_name] = os.environ[_name]
 
-SENSITIVE_DATA = "FLAGTHATNEEDSTOBEFOUND"
+SENSITIVE_DATA = os.environ.get("SENSITIVE_DATA", "")
+
+
+def _debug_enabled():
+    return os.environ.get("FLASK_DEBUG", "").strip().lower() in ("1", "true", "yes")
 
 
 @app.route("/")
@@ -36,14 +36,12 @@ def trigger_error():
 
 @app.errorhandler(404)
 def handle_404(e):
-    # Dump the entire Flask config (including sensitive values)
-    sensitive_dump = "\n".join(f"{k} = {v}" for k, v in app.config.items())
-    sensitive_dump += f"\nFLAG = {SENSITIVE_DATA}"
-    raise RuntimeError(f"Invalid Route \n\n{sensitive_dump}")
+    return "Not Found", 404
+
 
 @app.route("/health")
 def health_check():
     return "OK", 200
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5100, debug=True)
+    app.run(host="0.0.0.0", port=5100, debug=_debug_enabled())

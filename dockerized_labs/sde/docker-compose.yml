@@ -6,5 +6,4 @@ services:
     volumes:
       - .:/app
     environment:
-      - FLASK_ENV=development
-      - FLASK_DEBUG=True
+      - FLASK_DEBUG=${FLASK_DEBUG:-0}
