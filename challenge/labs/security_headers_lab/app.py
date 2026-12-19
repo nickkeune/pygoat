@@ -49,6 +49,8 @@ def parse_amount(raw):
     if value > MAX_TRANSFER_AMOUNT:
         raise ValueError(f"Amount cannot exceed {MAX_TRANSFER_AMOUNT}")
     return value
+
+
 TRANSACTIONS = []
 
 
