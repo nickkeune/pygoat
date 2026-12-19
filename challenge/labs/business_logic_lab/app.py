@@ -23,6 +23,24 @@ COUPONS = {
     },
 }
 
+MAX_DISCOUNT_PERCENT = 30
+
+
+def active_coupons(cart_total):
+    """Return each applied coupon once, keeping only those valid for this total."""
+    return [
+        code
+        for code in dict.fromkeys(session["applied_coupons"])
+        if code in COUPONS and cart_total >= COUPONS[code]["min_amount"]
+    ]
+
+
+def discount_percent(coupon_codes):
+    return min(
+        MAX_DISCOUNT_PERCENT,
+        sum(COUPONS[code]["discount_percent"] for code in coupon_codes),
+    )
+
 
 def init_session():
     """Initialize session data if not present"""
@@ -32,8 +50,6 @@ def init_session():
         session["order_id"] = str(uuid.uuid4())
     if "applied_coupons" not in session:
         session["applied_coupons"] = []
-    if "secure_mode" not in session:
-        session["secure_mode"] = False
 
 
 @app.route("/")
@@ -80,12 +96,8 @@ def cart():
 
     cart_total = sum(item["price"] * item["quantity"] for item in session["cart"])
 
-    discount_amount = 0
-    for coupon_code in session["applied_coupons"]:
-        if coupon_code in COUPONS:
-            coupon = COUPONS[coupon_code]
-            if cart_total >= coupon["min_amount"]:
-                discount_amount += (cart_total * coupon["discount_percent"]) / 100
+    percent = discount_percent(active_coupons(cart_total))
+    discount_amount = (cart_total * percent) / 100
 
     final_total = max(0, cart_total - discount_amount)
 
@@ -97,7 +109,6 @@ def cart():
         final_total=final_total,
         applied_coupons=session["applied_coupons"],
         coupons=COUPONS,
-        secure_mode=session.get("secure_mode", False),
     )
 
 
@@ -108,27 +119,17 @@ def apply_coupon():
     coupon_code = request.form.get("coupon_code", "").strip().upper()
 
     if coupon_code in COUPONS:
-        if session.get("secure_mode", False):
-            if coupon_code not in session["applied_coupons"]:
-                session["applied_coupons"].append(coupon_code)
-                session.modified = True
-                return jsonify(
-                    {
-                        "success": True,
-                        "message": f"Coupon {coupon_code} applied successfully!",
-                        "applied_coupons": session["applied_coupons"],
-                    }
-                )
-            else:
-                return jsonify(
-                    {
-                        "success": False,
-                        "message": f"Coupon {coupon_code} has already been applied to this order.",
-                        "applied_coupons": session["applied_coupons"],
-                    }
-                )
-        else:
-            session["applied_coupons"].append(coupon_code)
+        if coupon_code in session["applied_coupons"]:
+            return jsonify(
+                {
+                    "success": False,
+                    "message": f"Coupon {coupon_code} has already been applied to this order.",
+                    "applied_coupons": session["applied_coupons"],
+                }
+            )
+        applied = list(dict.fromkeys(session["applied_coupons"]))
+        if discount_percent(applied) < MAX_DISCOUNT_PERCENT:
+            session["applied_coupons"] = applied + [coupon_code]
             session.modified = True
             return jsonify(
                 {
@@ -137,6 +138,13 @@ def apply_coupon():
                     "applied_coupons": session["applied_coupons"],
                 }
             )
+        return jsonify(
+            {
+                "success": False,
+                "message": f"Orders can receive at most {MAX_DISCOUNT_PERCENT}% off.",
+                "applied_coupons": session["applied_coupons"],
+            }
+        )
     else:
         return jsonify(
             {
@@ -167,18 +175,6 @@ def clear_cart():
     session["order_id"] = str(uuid.uuid4())
     session.modified = True
     return redirect(url_for("store"))
-
-
-@app.route("/toggle_secure_mode")
-def toggle_secure_mode():
-    init_session()
-    session["secure_mode"] = not session.get("secure_mode", False)
-    session.modified = True
-
-    session["applied_coupons"] = []
-    session.modified = True
-
-    return redirect(url_for("cart"))
 
 
 @app.route("/lab")

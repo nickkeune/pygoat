@@ -55,14 +55,6 @@
             <div class="coupon-section">
                 <h4>Apply Discount Coupon</h4>
                 
-                <div class="security-toggle" style="margin-bottom: 15px;">
-                    <label>
-                        <input type="checkbox" id="secureMode" {% if secure_mode %}checked{% endif %} 
-                               onchange="toggleSecureMode()"> 
-                        Secure Mode (prevents multiple coupon applications)
-                    </label>
-                </div>
-                
                 <div class="coupon-form">
                     <input type="text" id="couponCode" placeholder="Enter coupon code (e.g., DISCOUNT10)" 
                            style="flex: 1; margin-right: 10px;">
@@ -316,10 +308,6 @@ function showMessage(message, type) {
     const messageDiv = document.getElementById('couponMessage');
     messageDiv.textContent = message;
     messageDiv.className = `coupon-message ${type}`;
-}
-
-function toggleSecureMode() {
-    window.location.href = '/toggle_secure_mode';
 }
 
 document.getElementById('couponCode').addEventListener('keypress', function(e) {

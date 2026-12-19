@@ -61,13 +61,13 @@
         </div>
 
         <div class="section">
-            <h4>Testing in Secure Mode</h4>
+            <h4>Server-Side Coupon Validation</h4>
             <p class="bp">
-                The application includes a "Secure Mode" toggle that demonstrates the proper implementation:
+                The store now enforces its coupon rules on the server:
                 <ul>
-                    <li>Enable secure mode in the cart page</li>
-                    <li>Try applying the same coupon multiple times</li>
-                    <li>Notice how proper validation prevents abuse</li>
+                    <li>Each coupon code can be applied only once per order</li>
+                    <li>The total discount is capped at 30%</li>
+                    <li>Try applying the same coupon twice and see the second attempt rejected</li>
                 </ul>
             </p>
         </div>
