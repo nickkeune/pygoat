@@ -248,3 +248,40 @@ class LabQuotaTests(TestCase):
             self._container("lab-carol-sql_injection_lab", "running")
         ]
         self.assertEqual(self.client.get("/challenge/start-lab/xss_lab/").status_code, 429)
+
+
+class LabBuildLocationValidationTests(TestCase):
+    def test_clean_rejects_build_location_outside_lab_roots(self):
+        from django.core.exceptions import ValidationError
+        for location in ("/tmp", "../", "dockerized_labs/../.."):
+            with self.assertRaises(ValidationError) as ctx:
+                Lab(name="evil", build_location=location, port=1).full_clean()
+            self.assertIn("build_location", ctx.exception.message_dict)
+
+    def test_clean_rejects_unsafe_name(self):
+        from django.core.exceptions import ValidationError
+        with self.assertRaises(ValidationError) as ctx:
+            Lab(name="evil:latest", build_location="dockerized_labs/xss_lab", port=1).full_clean()
+        self.assertIn("name", ctx.exception.message_dict)
+
+    def test_clean_accepts_valid_lab(self):
+        Lab(name="xss_lab", build_location="dockerized_labs/xss_lab", port=5006).full_clean()
+
+    @patch.dict(os.environ, {"PREBUILD_LABS_ON_STARTUP": "true"})
+    @patch("challenge.management.commands.startuplabs.docker.from_env")
+    def test_startuplabs_skips_invalid_build_location(self, from_env):
+        from io import StringIO
+        from django.core.management import call_command
+        client = from_env.return_value
+        client.images.get.side_effect = docker.errors.ImageNotFound("x")
+        Lab.objects.create(name="evil", build_location="/tmp", port=1)
+        Lab.objects.create(name="xss:lab", build_location="dockerized_labs/xss_lab", port=5006)
+        err = StringIO()
+        call_command("startuplabs", stdout=StringIO(), stderr=err)
+        self.assertIn("Invalid build location for 'evil'", err.getvalue())
+        client.images.build.assert_called_once()
+        self.assertEqual(client.images.build.call_args.kwargs["tag"], "xsslab")
+        self.assertEqual(
+            client.images.build.call_args.kwargs["path"],
+            _resolve_build_path("dockerized_labs/xss_lab"),
+        )
