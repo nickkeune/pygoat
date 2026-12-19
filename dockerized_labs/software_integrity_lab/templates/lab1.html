@@ -20,9 +20,9 @@
     <div class="section">
         <h4>Hints</h4>
         <ul>
-            <li>The application uses Python's pickle module for serialization</li>
             <li>Check your browser cookies</li>
-            <li>Research pickle deserialization attacks</li>
+            <li>The token is signed JSON, not pickle: tampering with it invalidates the signature</li>
+            <li>Read about why <code>pickle.loads</code> on client data leads to remote code execution</li>
         </ul>
     </div>
 </div>
