@@ -342,7 +342,11 @@ def _ensure_lab_network(client, user_id: int):
 
     traefik_name = getattr(settings, "LAB_TRAEFIK_CONTAINER", "traefik_proxy")
     if traefik_name:
-        traefik = client.containers.get(traefik_name)
+        try:
+            traefik = client.containers.get(traefik_name)
+        except docker.errors.NotFound:
+            # Traefik runs outside Docker (native binary) and reaches labs directly
+            return name
         if name not in traefik.attrs.get("NetworkSettings", {}).get("Networks", {}):
             try:
                 network.connect(traefik)
