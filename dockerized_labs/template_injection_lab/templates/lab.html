@@ -26,7 +26,7 @@
         <ul class="blog-list">
             {% for post in posts %}
             <li>
-                <a href="{{ url_for('view_blog', filename=post.filename) }}">{{ post.title }}</a>
+                <a href="{{ url_for('view_blog', post_id=post.post_id) }}">{{ post.title }}</a>
             </li>
             {% else %}
             <li>No posts yet.</li>
