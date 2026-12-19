@@ -37,9 +37,12 @@
                 msgElement.style.display = 'block';
 
                 if (data.secret) {
-                    msgElement.innerHTML = `Success. You have the secret key: <pre>${data.secret}</pre>`;
+                    msgElement.textContent = 'Success. You have the secret key: ';
+                    const pre = document.createElement('pre');
+                    pre.textContent = data.secret;
+                    msgElement.appendChild(pre);
                 } else {
-                    msgElement.innerHTML = `Only admin.localhost:8000 can access, Your X-Host is None`;
+                    msgElement.textContent = 'Only an authenticated admin session can access the secret key.';
                 }
             })
             .catch(error => {

@@ -1,17 +1,30 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, session
+import hmac
 import os
+import secrets
 import traceback
 import jwt
 from datetime import datetime, timedelta
 
 app = Flask(__name__)
 app.debug = True  # Intentionally enabled for Lab 2
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+
+LAB1_SECRET_KEY = os.environ.get("LAB1_SECRET_KEY") or secrets.token_urlsafe(16)
+LAB1_ADMIN_PASSWORD = os.environ.get("LAB1_ADMIN_PASSWORD", "")
+LAB1_AUTH_KEY = os.environ.get("LAB1_AUTH_KEY", "")
+
+
+def _secret_matches(supplied, expected):
+    if not supplied or not expected:
+        return False
+    return hmac.compare_digest(supplied.encode(), expected.encode())
+
 
 # Sensitive data for Lab 2
 SENSITIVE_DATA = {
     "database_url": "postgresql://admin:password123@localhost:5432/production",
     "api_key": "sk_live_abcdef123456",
-    "secret_key": "secret356!werndt9038",
 }
 
 
@@ -25,21 +38,35 @@ def lab1():
     return render_template("lab1.html")
 
 
+@app.route("/lab1/login", methods=["POST"])
+def lab1_login():
+    data = request.get_json(silent=True) or {}
+    if _secret_matches(data.get("password", ""), LAB1_ADMIN_PASSWORD):
+        session.clear()
+        session["lab1_admin"] = True
+        return jsonify({"success": True})
+    return jsonify({"success": False, "message": "Invalid credentials."}), 401
+
+
+@app.route("/lab1/logout", methods=["POST"])
+def lab1_logout():
+    session.pop("lab1_admin", None)
+    return jsonify({"success": True})
+
+
 @app.route("/lab1/get-secret")
 def get_secret():
-    if request.headers.get("X-Host") == "admin.localhost:8000":
-        secret = SENSITIVE_DATA["secret_key"]
-        return jsonify({"secret": secret})
-    else:
-        return jsonify({"secret": None})
+    if session.get("lab1_admin") is True:
+        return jsonify({"secret": LAB1_SECRET_KEY})
+    return jsonify({"secret": None}), 403
 
 
 @app.route("/lab1/check-auth")
 def check_auth():
-    auth_header = request.headers.get("X-Custom-Auth")
-    if auth_header == "SecretKey123":
+    auth_header = request.headers.get("X-Custom-Auth", "")
+    if _secret_matches(auth_header, LAB1_AUTH_KEY):
         return jsonify({"success": True, "message": "Authentication successful!"})
-    return jsonify({"success": False, "message": "Authentication failed."})
+    return jsonify({"success": False, "message": "Authentication failed."}), 401
 
 
 @app.route("/lab2")
