@@ -40,8 +40,11 @@ def load_blog_post(post_id):
     filepath = _post_path(post_id)
     if filepath is None or not os.path.isfile(filepath):
         return None
-    with open(filepath, "r") as f:
-        return json.load(f)
+    try:
+        with open(filepath, "r") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def get_blog_posts():
