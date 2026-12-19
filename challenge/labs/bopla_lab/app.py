@@ -1,6 +1,8 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 import os
 import json
+import secrets
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
@@ -44,11 +46,31 @@ projects_data = {
     },
 }
 
-users = {
-    "user1": {"password": "password123", "role": "developer"},
-    "user2": {"password": "pass456", "role": "manager"},
-    "admin": {"password": "admin123", "role": "admin"},
+USER_ACCOUNTS = {
+    "user1": ("developer", "BOPLA_USER1_PASSWORD"),
+    "user2": ("manager", "BOPLA_USER2_PASSWORD"),
+    "admin": ("admin", "BOPLA_ADMIN_PASSWORD"),
 }
+
+
+def load_users():
+    loaded = {}
+    for username, (role, env_var) in USER_ACCOUNTS.items():
+        password = os.environ.get(env_var)
+        if not password:
+            password = secrets.token_urlsafe(12)
+            app.logger.warning(
+                "%s not set; generated password for %s: %s", env_var, username, password
+            )
+        loaded[username] = {
+            "password_hash": generate_password_hash(password),
+            "role": role,
+        }
+    return loaded
+
+
+users = load_users()
+_DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 current_user = None
 
@@ -70,8 +92,10 @@ def login():
         username = request.form.get("username")
         password = request.form.get("password")
 
-        if username in users and users[username]["password"] == password:
-            current_user = {"username": username, "role": users[username]["role"]}
+        user = users.get(username)
+        password_hash = user["password_hash"] if user else _DUMMY_HASH
+        if check_password_hash(password_hash, password or "") and user:
+            current_user = {"username": username, "role": user["role"]}
             return redirect(url_for("dashboard"))
         else:
             return render_template("login.html", error="Invalid credentials")

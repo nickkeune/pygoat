@@ -35,9 +35,11 @@ python app.py
 
 ### Test Credentials
 
-- **Developer**: user1 / password123
-- **Manager**: user2 / pass456  
-- **Admin**: admin / admin123
+- **Developer**: `user1` (password from `BOPLA_USER1_PASSWORD`)
+- **Manager**: `user2` (password from `BOPLA_USER2_PASSWORD`)
+- **Admin**: `admin` (password from `BOPLA_ADMIN_PASSWORD`)
+
+Any password variable that is unset gets a random password at startup, printed in the application log.
 
 ## Learning Objectives
 
