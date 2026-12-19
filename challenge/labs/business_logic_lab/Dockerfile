@@ -1,11 +1,15 @@
-FROM python:3.9-alpine
+FROM python:3.12-alpine
 
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+RUN addgroup -S app && adduser -S -G app app
+
+COPY --chown=app:app . .
+
+USER app
 
 EXPOSE 5010
 
