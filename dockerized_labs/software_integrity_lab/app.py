@@ -1,23 +1,12 @@
 from flask import Flask, render_template, request, make_response, send_from_directory
-import base64
-import pickle
+from itsdangerous import BadSignature, URLSafeSerializer
 import os
-from dataclasses import dataclass
 from pathlib import Path
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "your-secret-key-here"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or os.urandom(32).hex()
 
-
-# For Lab 1 - Pickle Deserialization
-@dataclass
-class TestUser:
-    admin: int = 0
-
-
-# Create the initial pickled user data
-pickled_user = pickle.dumps(TestUser())
-encoded_user = base64.b64encode(pickled_user)
+token_serializer = URLSafeSerializer(app.config["SECRET_KEY"], salt="lab1-token")
 
 
 @app.route("/")
@@ -29,28 +18,28 @@ def index():
 @app.route("/lab1")
 def lab1():
     """Lab 1: Insecure Deserialization"""
-    response = render_template("lab1.html", message="Only Admins can see this page")
+    message = "Only Admins can see this page"
     token = request.cookies.get("token")
+    user = None
+    error = None
 
-    if token is None:
-        token = encoded_user
-        response = make_response(
-            render_template("lab1.html", message="Only Admins can see this page")
-        )
-        response.set_cookie(key="token", value=token.decode("utf-8"))
-    else:
+    if token is not None:
         try:
-            token = base64.b64decode(token)
-            admin = pickle.loads(
-                token
-            )  # Intentionally vulnerable to pickle deserialization
-            if admin.admin == 1:
-                response = render_template(
-                    "lab1.html", message="Welcome Admin, SECRETKEY:ADMIN123"
-                )
-        except Exception as e:
-            response = render_template("lab1.html", error=str(e))
+            user = token_serializer.loads(token)
+        except BadSignature:
+            error = "Invalid token"
 
+    if isinstance(user, dict) and user.get("admin") == 1:
+        message = "Welcome Admin, SECRETKEY:ADMIN123"
+
+    response = make_response(render_template("lab1.html", message=message, error=error))
+    if user is None:
+        response.set_cookie(
+            key="token",
+            value=token_serializer.dumps({"admin": 0}),
+            httponly=True,
+            samesite="Lax",
+        )
     return response
 
 
@@ -87,4 +76,8 @@ if __name__ == '__main__':
     with open(static_dir / "fake.txt", "w") as f:
         f.write("This is a fake file that could contain malicious code.")
 
-    app.run(host="0.0.0.0", port=5011, debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=5011,
+        debug=os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true"),
+    )
