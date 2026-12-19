@@ -1,6 +1,9 @@
 from flask import Flask, render_template, request, flash, redirect, url_for, session
 from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
+import os
+import secrets
 import string
 import random
 
@@ -17,7 +20,7 @@ db = SQLAlchemy(app)
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
-    password = db.Column(db.String(120), nullable=False)
+    password = db.Column(db.String(255), nullable=False)
     tickets = db.relationship("Ticket", backref="user", lazy=True)
 
 
@@ -35,9 +38,26 @@ def gen_ticket():
     )
 
 
+SEED_USERS = {
+    "admin": "LAB_ADMIN_PASSWORD",
+    "jack": "LAB_JACK_PASSWORD",
+}
+
+
+def seed_users():
+    for username, env_var in SEED_USERS.items():
+        if not User.query.filter_by(username=username).first():
+            password = os.environ.get(env_var) or secrets.token_urlsafe(16)
+            db.session.add(
+                User(username=username, password=generate_password_hash(password))
+            )
+    db.session.commit()
+
+
 @app.before_first_request
 def create_tables():
     db.create_all()
+    seed_users()
 
 
 @app.route("/")
@@ -53,7 +73,7 @@ def login():
         password = request.form.get("password")
 
         user = User.query.filter_by(username=username).first()
-        if user and user.password == password:  # Intentionally insecure
+        if user and check_password_hash(user.password, password or ""):
             session["user_id"] = user.id
             session["username"] = user.username
             flash("Login successful!")
@@ -73,7 +93,7 @@ def register():
             flash("Username already exists")
             return redirect(url_for("register"))
 
-        user = User(username=username, password=password)  # Intentionally insecure
+        user = User(username=username, password=generate_password_hash(password))
         db.session.add(user)
         db.session.commit()
 
