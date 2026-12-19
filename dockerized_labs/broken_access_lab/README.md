@@ -52,20 +52,13 @@ pip install -r requirements.txt
 python main.py
 ```
 
-## Vulnerability Details
+## Access Control Design
 
-The lab uses a simple cookie-based authentication system. The vulnerability exists because:
+The lab previously trusted a client-set `admin` cookie to decide admin status. It now:
 
-1. The application uses an easily modifiable cookie to determine admin status
-2. No signature or encryption is used to protect the cookie
-3. The application trusts the client-side cookie value without verification
-
-## Exploitation Steps
-
-1. Log in as the regular user (jack:jacktheripper)
-2. Notice the 'admin' cookie is set to '0'
-3. Use browser dev tools or an intercepting proxy to modify the cookie value to '1'
-4. Access the page again to gain admin privileges
+1. Stores only the logged-in username in Flask's signed session
+2. Looks up the user's `is_admin` role server-side on every request
+3. Sets no client-controlled role cookie
 
 ## Mitigation Strategies
 
