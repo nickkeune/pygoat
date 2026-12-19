@@ -124,29 +124,26 @@ def api_data_view(request):
     return JsonResponse(data)
 
 
-# Intentionally insecure - for teaching purposes!
+def _mask(value, visible=4):
+    value = value or ""
+    if len(value) <= visible:
+        return "*" * len(value)
+    return "*" * (len(value) - visible) + value[-visible:]
+
+
+@login_required
 def all_users_data_view(request):
-    # MAJOR SECURITY FLAW: This endpoint allows ANY user (even unauthenticated ones!)
-    # to see ALL users' sensitive data!
-    # This demonstrates why proper authentication/authorization is essential.
+    if not request.user.is_staff:
+        return JsonResponse({"error": "Forbidden"}, status=403)
 
-    # Note for students: Notice how there are no checks for who's requesting the data!
-
-    all_users_data = []
-    for user_data in UserData.objects.all():
-        all_users_data.append(
-            {
-                "username": user_data.user.username,
-                "credit_card": user_data.credit_card,  # Completely exposed! No masking!
-                "ssn": user_data.ssn,  # Sending full SSN - terrible practice!
-                "api_key": user_data.api_key,  # API keys should never be exposed like this
-            }
-        )
-
-    # In a secure application, we would add:
-    # if not request.user.is_authenticated or not request.user.is_staff:
-    #     return JsonResponse({'error': 'Unauthorized'}, status=401)
-
+    all_users_data = [
+        {
+            "username": user_data.user.username,
+            "credit_card": _mask(user_data.credit_card),
+            "ssn": _mask(user_data.ssn),
+        }
+        for user_data in UserData.objects.select_related("user")
+    ]
     return JsonResponse({"users": all_users_data})
 
 
