@@ -9,9 +9,7 @@
     <div class="box">
         <h2>Description</h2>
         <p>This lab demonstrates vulnerabilities in outdated image processing libraries.
-           The application uses Pillow 8.0.0 which contains known security vulnerabilities.</p><br></br>
-        <code>img --> actual image file | r --> red chennel | g --> green chennel</code>
-        <code>b --> blue chennel | g --> green chennel</code>
+           Older Pillow releases (before 9.0.0 / 10.2.0) let <code>ImageMath.eval</code> run arbitrary Python.</p><br></br>
         
         <div class="lab-section">
             <h3>Current Versions</h3>
@@ -27,16 +25,13 @@
                     <input type="file" id="image" name="image" accept=".jpg,.png">
                 </div>
                 <div>
-                    <label for="expression">Image Processing Expression:</label>
-                    <input type="text" id="expression" name="expression" placeholder="Enter processing expression">
-                </div>
-                <div class="alert alert-info">
-                    <h4>Example Expressions:</h4>
-                    <ul>
-                        <li><code>convert(r, '1')</code> - Convert red channel to binary</li>
-                        <li><code>convert(r+g+b, 'L')</code> - Convert to grayscale</li>
-                        <li><code>convert(r-g, '1')</code> - Create binary mask of red minus green</li>
-                    </ul>
+                    <label for="operation">Image Processing Operation:</label>
+                    <select id="operation" name="operation">
+                        <option value="red_binary">Convert red channel to binary</option>
+                        <option value="grayscale">Convert to grayscale</option>
+                        <option value="red_minus_green_mask">Binary mask of red minus green</option>
+                        <option value="invert">Invert colors</option>
+                    </select>
                 </div>
                 <button type="submit" class="btn">Process Image</button>
             </form>
@@ -48,10 +43,9 @@
             <h3>Vulnerability Details</h3>
             <div class="alert alert-warning">
                 <ul>
-                    <li>The app uses Pillow 8.0.0 which has known vulnerabilities</li>
-                    <li>Vulnerable to command injection through image processing expressions</li>
-                    <li>Example vulnerable expression:<br>
-                        <code>image.size[0] if True else exec('import os; os.system("ls")')</code></li>
+                    <li>Pillow before 9.0.0 evaluated <code>ImageMath.eval</code> expressions with Python built-ins available (CVE-2022-22817)</li>
+                    <li>Pillow before 10.2.0 still allowed code execution through crafted expressions (CVE-2023-50447)</li>
+                    <li>This lab uses a patched Pillow and only runs server-defined operations, never user-supplied expressions</li>
                 </ul>
             </div>
         </div>

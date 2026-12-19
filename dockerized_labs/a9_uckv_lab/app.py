@@ -1,7 +1,7 @@
 from flask import Flask, render_template, request, redirect, url_for, flash
 import os
 import yaml  # Intentionally vulnerable version
-from PIL import Image, ImageMath  # Intentionally vulnerable version
+from PIL import Image, ImageChops, ImageOps
 import io
 import base64  # For converting image to base64 string
 import logging
@@ -17,6 +17,13 @@ app.secret_key = os.urandom(24)
 ALLOWED_EXTENSIONS = {"yml", "yaml", "jpg", "png"}
 
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB max
+
+IMAGE_OPERATIONS = {
+    "red_binary": lambda img, r, g, b: r.convert("1"),
+    "grayscale": lambda img, r, g, b: img.convert("L"),
+    "red_minus_green_mask": lambda img, r, g, b: ImageChops.subtract(r, g).convert("1"),
+    "invert": lambda img, r, g, b: ImageOps.invert(img),
+}
 
 
 def allowed_file(filename):
@@ -77,21 +84,23 @@ def process_image():
         return redirect(url_for("lab2"))
 
     file = request.files["image"]
-    expression = request.form.get("expression", "")
+    operation = IMAGE_OPERATIONS.get(request.form.get("operation", ""))
 
     if file.filename == "":
         flash("No file selected")
         return redirect(url_for("lab2"))
 
+    if operation is None:
+        flash("Unknown image operation")
+        return redirect(url_for("lab2"))
+
     if file and allowed_file(file.filename):
         try:
-            # Vulnerable image processing using Pillow 8.0.0
             img = Image.open(file)
             img = img.convert("RGB")
             r, g, b = img.split()
 
-            # Intentionally vulnerable expression evaluation
-            output = ImageMath.eval(expression, img=img, r=r, g=g, b=b)
+            output = operation(img, r, g, b)
 
             # Save processed image
             buffered = io.BytesIO()
@@ -114,6 +123,10 @@ def process_image():
             flash(f"Error processing image: {str(e)}")
             logger.error(f"Error processing image file {file.filename}: {str(e)}")
             return redirect(url_for("lab2"))
+
+    flash("Invalid file type")
+    return redirect(url_for("lab2"))
+
 
 @app.route("/health")
 def health_check():
