@@ -10,7 +10,6 @@ COPY . .
 ENV FLASK_APP=app.py
 ENV FLASK_ENV=development
 ENV SECRET_KEY="your_secret_key_here"
-ENV JWT_SECRET_KEY="jwt_secret_key_here"
 
 EXPOSE 5009
 
