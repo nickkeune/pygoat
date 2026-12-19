@@ -1,3 +1,5 @@
+import os
+
 from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
 from xml.dom.pulldom import START_ELEMENT, parseString
@@ -92,4 +94,5 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5010, debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "0").lower() in ("1", "true", "yes")
+    app.run(host='0.0.0.0', port=5010, debug=debug)
