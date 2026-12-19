@@ -1,4 +1,4 @@
-FROM python:3.9-alpine
+FROM python:3.12-alpine
 
 WORKDIR /app
 
@@ -11,11 +11,13 @@ COPY . .
 
 # Set environment variables
 ENV FLASK_APP=app.py
-ENV FLASK_ENV=development
 ENV PYTHONUNBUFFERED=1
+
+RUN adduser -D app
+USER app
 
 # Expose port 5000
 EXPOSE 5000
 
 # Run the application
-CMD ["python", "app.py"] 
+CMD ["python", "app.py"]
