@@ -150,6 +150,7 @@ Strict-Transport-Security: max-age=31536000; includeSubDomains
 1. **Start the Lab**:
    ```bash
    cd /home/garvita/docker_apps/pygoat/dockerized_labs/security_headers_lab
+   export FLASK_SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
    docker-compose up
    ```
 

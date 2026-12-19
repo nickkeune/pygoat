@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 from contextlib import contextmanager
 import re
+import secrets
 from django.conf import settings
 import time
 import requests
@@ -447,6 +448,7 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
         network=getattr(settings, "DOCKER_NETWORK", "my_network"),
         mem_limit="512m",
         healthcheck=healthcheck,
+        environment={"FLASK_SECRET_KEY": secrets.token_hex(32)},
     )
     _copy_common_css(container)
     container.start()
