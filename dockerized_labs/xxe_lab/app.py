@@ -1,8 +1,9 @@
+import os
+
+from defusedxml.pulldom import parseString
 from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
-from xml.dom.pulldom import START_ELEMENT, parseString
-from xml.sax import make_parser
-from xml.sax.handler import feature_external_ges
+from xml.dom.pulldom import START_ELEMENT
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
@@ -50,15 +51,10 @@ def xxe_see():
 
 @app.route("/parse", methods=["POST"])
 def xxe_parse():
-    """Parse XML input - intentionally vulnerable to XXE"""
+    """Parse XML input with entity expansion and external entities forbidden"""
     if request.method == "POST":
         try:
-            # Create a vulnerable XML parser that allows external entities
-            parser = make_parser()
-            parser.setFeature(feature_external_ges, True)
-
-            # Parse the XML data
-            doc = parseString(request.data.decode("utf-8"), parser=parser)
+            doc = parseString(request.data.decode("utf-8"))
 
             # Extract text from the XML
             for event, node in doc:
@@ -92,4 +88,5 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5010, debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
+    app.run(host='0.0.0.0', port=5010, debug=debug)

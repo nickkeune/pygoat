@@ -9,4 +9,4 @@ COPY . .
 
 EXPOSE 5010
 
-CMD ["python", "app.py"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5010", "app:app"]
