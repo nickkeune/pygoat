@@ -1,10 +1,16 @@
-from flask import Flask, render_template, request, make_response, redirect, url_for
+from flask import Flask, render_template, request, session
 import hashlib
 import datetime
-import base64
+import os
 
 app = Flask(__name__)
-app.secret_key = "crypto_failure_lab_secret_key"
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
+app.config.update(
+    PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=60),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
+)
 
 # Lab 1 user data with MD5 hashes
 LAB1_USERS = {
@@ -59,53 +65,28 @@ def lab2():
 @app.route("/lab3", methods=["GET", "POST"])
 def lab3():
     if request.method == "GET":
-        try:
-            cookie = request.cookies.get("cookie")
-            if cookie:
-                decoded_cookie = base64.b64decode(cookie).decode()
-                username, expire = decoded_cookie.split("|")
-                expire = datetime.datetime.fromisoformat(expire)
-                now = datetime.datetime.now()
-                if now > expire:
-                    return render_template("lab3.html", success=False, failure=False)
-                elif username == "admin":
-                    return render_template(
-                        "lab3.html", success=True, failure=False, admin=True
-                    )
-                else:
-                    return render_template(
-                        "lab3.html", success=True, failure=False, admin=False
-                    )
-        except Exception as e:
-            print(e)
-            pass
+        username = session.get("lab3_user")
+        if username:
+            return render_template(
+                "lab3.html", success=True, failure=False, admin=username == "admin"
+            )
         return render_template("lab3.html")
 
-    elif request.method == "POST":
-        username = request.form.get("username")
-        password = request.form.get("password")
-        # In a real app, you'd validate credentials here
-        if username == "User" and password == "P@$$w0rd":
-            expire = datetime.datetime.now() + datetime.timedelta(minutes=60)
-            cookie_data = f"{username}|{expire}"
-            encoded_cookie = base64.b64encode(cookie_data.encode()).decode()
-            response = make_response(
-                render_template(
-                    "lab3.html",
-                    success=True,
-                    failure=False,
-                    admin=False,
-                    logged_in=True,
-                )
-            )
-            response.set_cookie("cookie", encoded_cookie)
-            return response
-        else:
-            response = make_response(
-                render_template("lab3.html", success=False, failure=True)
-            )
-            response.delete_cookie("cookie")
-            return response
+    username = request.form.get("username")
+    password = request.form.get("password")
+    session.clear()
+    if username == "User" and password == "P@$$w0rd":
+        session.permanent = True
+        session["lab3_user"] = username
+        return render_template(
+            "lab3.html",
+            success=True,
+            failure=False,
+            admin=False,
+            logged_in=True,
+        )
+    return render_template("lab3.html", success=False, failure=True)
+
 
 @app.route("/health")
 def health_check():
