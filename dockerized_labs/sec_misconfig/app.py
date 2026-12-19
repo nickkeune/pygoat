@@ -5,13 +5,12 @@ import jwt
 from datetime import datetime, timedelta
 
 app = Flask(__name__)
-app.debug = True  # Intentionally enabled for Lab 2
+app.debug = os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
 
-# Sensitive data for Lab 2
 SENSITIVE_DATA = {
-    "database_url": "postgresql://admin:password123@localhost:5432/production",
-    "api_key": "sk_live_abcdef123456",
-    "secret_key": "secret356!werndt9038",
+    "database_url": os.environ.get("DATABASE_URL", ""),
+    "api_key": os.environ.get("API_KEY", ""),
+    "secret_key": os.environ.get("SECRET_KEY", ""),
 }
 
 
@@ -49,38 +48,7 @@ def lab2():
 
 @app.errorhandler(404)
 def page_not_found(e):
-    # def trigger_error():
-    # Sensitive configuration and credentials that would be exposed in debug mode
-    app_config = {
-        "SECRET_KEY": "super_secret_production_key_123",
-        "DATABASE_URI": "postgresql://admin:secretpassword@production-db.internal:5432/users",
-        "REDIS_PASSWORD": "redis_prod_password_456",
-        "AWS_ACCESS_KEY": "AKIA1234567890ABCDEF",
-        "AWS_SECRET_KEY": "aws_secret_key_very_sensitive_789",
-        "STRIPE_API_KEY": "sk_live_1234567890abcdefghijklmnop",
-        "ADMIN_CREDENTIALS": {
-            "username": "admin",
-            "password": "admin_secure_password_999",
-        },
-    }
-
-    # Production API endpoints that shouldn't be exposed
-    internal_apis = {
-        "auth_service": "http://internal-auth.prod:8080",
-        "payment_service": "http://internal-payments.prod:9000",
-        "admin_panel": "http://internal-admin.prod:8888",
-    }
-
-    # More sensitive environment variables
-    os.environ["ENCRYPTION_KEY"] = "encryption_key_should_not_be_exposed"
-    os.environ["JWT_SECRET"] = "jwt_signing_key_very_secret"
-    os.environ["ADMIN_TOKEN"] = "admin_access_token_highly_sensitive"
-
-    # This will cause an error and expose all the above information in debug mode
-    raise Exception(
-        "An intentional error was triggered to demonstrate a vulnerability."
-    )
-    return result  # noqa: F821
+    return "Not Found", 404
 
 
 @app.route("/lab3")
@@ -132,4 +100,4 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5009)
+    app.run(debug=app.debug, host='0.0.0.0', port=5009)
