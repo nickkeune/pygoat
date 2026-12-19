@@ -38,19 +38,19 @@
 @app.route('/lab3', methods=['GET', 'POST'])
 def lab3():
     if request.method == "GET":
-        try:
-            session_id = request.cookies.get("session_id")
-            session = Session.query.filter_by(session_id=session_id).first()
-            if session:
-                return render_template("lab3.html", username=session.user, success=True)
-        except:
-            pass
+        session = get_lab3_session(request.cookies.get("session_id"))
+        if session:
+            return render_template("lab3.html", username=session.user, success=True)
         return render_template("lab3.html")
-    
+
     elif request.method == "POST":
         if "username" not in request.form:
+            session_id = request.cookies.get("session_id")
+            if session_id:
+                Session.query.filter_by(session_id=session_id).delete()
+                db.session.commit()
             response = make_response(render_template("lab3.html"))
-            response.set_cookie("session_id", "", expires=0)
+            response.delete_cookie("session_id")
             return response
 
         username = request.form.get("username")
@@ -58,13 +58,13 @@ def lab3():
         password_hash = hashlib.sha256(password.encode()).hexdigest()
 
         if username in USERS and USERS[username]["password"] == password_hash:
-            session_id = str(uuid.uuid4())
-            session = Session(session_id=session_id, user=USERS[username]["username"])
-            db.session.add(session)
+            session_id = secrets.token_urlsafe(24)
+            db.session.add(Session(session_id=session_id, user=username))
             db.session.commit()
-            
+
             response = make_response(render_template("lab3.html", success=True, username=username))
-            response.set_cookie("session_id", session_id)
+            response.set_cookie("session_id", session_id, max_age=3600,
+                                httponly=True, secure=request.is_secure, samesite="Lax")
             return response
 
         return render_template("lab3.html", failure=True)</pre>

@@ -5,8 +5,7 @@ from argon2 import PasswordHasher
 import hashlib
 import uuid
 import random
-import base64
-import json
+import secrets
 
 app = Flask("app")
 app.config["SECRET_KEY"] = "insecure-secret-key"  # Intentionally weak secret key
@@ -71,6 +70,22 @@ USERS = {
         "password": "b60d121b438a380c343d5ec3c2037564b82ffef3819eb9434d832d36dc948054",
     },
 }
+
+
+LAB3_SESSION_LIFETIME = timedelta(hours=1)
+
+
+def get_lab3_session(session_id):
+    if not session_id:
+        return None
+    session = Session.query.filter_by(session_id=session_id).first()
+    if not session:
+        return None
+    if session.created_at + LAB3_SESSION_LIFETIME <= datetime.now():
+        db.session.delete(session)
+        db.session.commit()
+        return None
+    return session
 
 
 def init_db():
@@ -180,32 +195,19 @@ def lab2():
 @app.route("/lab3", methods=["GET", "POST"])
 def lab3():
     if request.method == "GET":
-        try:
-            session_id = request.cookies.get("session_id")
-            if session_id:
-                try:
-                    # Vulnerable: Predictable session format and no signature verification
-                    session_data = base64.b64decode(session_id).decode()
-                    session_info = json.loads(session_data)
-                    if (
-                        session_info.get("valid_until")
-                        and datetime.fromisoformat(session_info["valid_until"])
-                        > datetime.now()
-                    ):
-                        return render_template(
-                            "lab3.html", username=session_info["username"], success=True
-                        )
-                except:
-                    pass
-            return render_template("lab3.html")
-        except:
-            pass
+        session = get_lab3_session(request.cookies.get("session_id"))
+        if session:
+            return render_template("lab3.html", username=session.user, success=True)
         return render_template("lab3.html")
 
     elif request.method == "POST":
         if "username" not in request.form:
+            session_id = request.cookies.get("session_id")
+            if session_id:
+                Session.query.filter_by(session_id=session_id).delete()
+                db.session.commit()
             response = make_response(render_template("lab3.html"))
-            response.set_cookie("session_id", "", expires=0)
+            response.delete_cookie("session_id")
             return response
 
         username = request.form.get("username")
@@ -213,18 +215,21 @@ def lab3():
         password_hash = hashlib.sha256(password.encode()).hexdigest()
 
         if username in USERS and USERS[username]["password"] == password_hash:
-            # Vulnerable: Session information stored in cookie without signature
-            session_data = {
-                "username": username,
-                "role": USERS[username]["role"],
-                "valid_until": (datetime.now() + timedelta(hours=1)).isoformat(),
-            }
-            session_id = base64.b64encode(json.dumps(session_data).encode()).decode()
+            session_id = secrets.token_urlsafe(24)
+            db.session.add(Session(session_id=session_id, user=username))
+            db.session.commit()
 
             response = make_response(
                 render_template("lab3.html", success=True, username=username)
             )
-            response.set_cookie("session_id", session_id)
+            response.set_cookie(
+                "session_id",
+                session_id,
+                max_age=int(LAB3_SESSION_LIFETIME.total_seconds()),
+                httponly=True,
+                secure=request.is_secure,
+                samesite="Lax",
+            )
             return response
 
         return render_template("lab3.html", failure=True)
