@@ -44,10 +44,10 @@ def parse_amount(raw):
         raise ValueError("Amount must be a finite number")
     if value <= 0:
         raise ValueError("Amount must be positive")
-    if value.as_tuple().exponent < -2:
-        raise ValueError("Amount can have at most 2 decimal places")
     if value > MAX_TRANSFER_AMOUNT:
         raise ValueError(f"Amount cannot exceed {MAX_TRANSFER_AMOUNT}")
+    if value != value.quantize(Decimal("0.01")):
+        raise ValueError("Amount can have at most 2 decimal places")
     return value
 
 
