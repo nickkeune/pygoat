@@ -5,5 +5,3 @@ services:
       - "5012:5012"
     volumes:
       - .:/app
-    environment:
-      - FLASK_ENV=development
