@@ -1,10 +1,10 @@
 import os
 
-from django.conf import settings
 from django.core.management.base import BaseCommand
 import docker
 
 from challenge.models import Lab
+from challenge.views import _resolve_build_path, _sanitize_image_name
 
 
 class Command(BaseCommand):
@@ -36,6 +36,9 @@ class Command(BaseCommand):
 			if not image or not build_location:
 				self.stderr.write(self.style.WARNING("Skipping invalid lab entry without name/build_location."))
 				continue
+			if _sanitize_image_name(image) != image:
+				self.stderr.write(self.style.ERROR(f"Invalid lab name {image!r}: only alphanumerics, '-' and '_' are allowed."))
+				continue
 
 			try:
 				client.images.get(image)
@@ -47,9 +50,10 @@ class Command(BaseCommand):
 				self.stderr.write(self.style.ERROR(f"Failed to check image '{image}': {exc}"))
 				continue
 
-			build_path = os.path.join(settings.BASE_DIR, build_location)
-			if not os.path.exists(build_path):
-				self.stderr.write(self.style.ERROR(f"Build path not found for '{image}': {build_path}"))
+			try:
+				build_path = _resolve_build_path(build_location)
+			except ValueError as exc:
+				self.stderr.write(self.style.ERROR(f"Invalid build location for '{image}': {exc}"))
 				continue
 
 			self.stdout.write(f"Building image '{image}' from {build_path}...")

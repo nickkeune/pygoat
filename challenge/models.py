@@ -82,6 +82,20 @@ class Lab(models.Model):
     def __str__(self):
         return self.name
 
+    def clean(self):
+        super().clean()
+        from challenge.views import _resolve_build_path, _sanitize_image_name
+
+        errors = {}
+        if self.name and _sanitize_image_name(self.name) != self.name:
+            errors["name"] = "Only alphanumeric characters, hyphens, and underscores are allowed."
+        try:
+            _resolve_build_path(self.build_location)
+        except ValueError as exc:
+            errors["build_location"] = str(exc)
+        if errors:
+            raise ValidationError(errors)
+
     def save(self, *args, **kwargs):
         if not self.difficulty_id:
             from scoring.services import default_difficulty
