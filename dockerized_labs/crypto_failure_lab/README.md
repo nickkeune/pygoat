@@ -31,6 +31,8 @@ Seed account passwords are hashed with argon2id at startup and are never committ
 | `CRYPTO_LAB3_USERNAME` | Lab 3 username (default `User`) |
 | `CRYPTO_LAB3_PASSWORD` | Lab 3 password |
 
+When the lab is launched from the PyGoat UI, set these variables on the `web` service (the root `docker-compose.yml` passes them through); PyGoat forwards them only to crypto failure lab containers.
+
 Each client IP is limited to 5 failed login attempts per 5 minutes.
 
 ## Running the Lab

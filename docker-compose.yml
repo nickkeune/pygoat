@@ -22,6 +22,11 @@ services:
       - LAB_DOMAIN=lvh.me
       - LAB_COOKIE_DOMAIN=.lvh.me
       - LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/
+      - CRYPTO_LAB_USER1_PASSWORD
+      - CRYPTO_LAB_ADMIN_PASSWORD
+      - CRYPTO_LAB_USER2_PASSWORD
+      - CRYPTO_LAB3_USERNAME
+      - CRYPTO_LAB3_PASSWORD
     ports:
       - "8000:8000"
     volumes:
