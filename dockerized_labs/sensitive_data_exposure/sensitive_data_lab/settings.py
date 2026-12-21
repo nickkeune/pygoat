@@ -7,6 +7,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = "django-insecure-key-for-demonstration-only"
 
+# Fernet key for encrypting sensitive fields at rest. When unset, a random key
+# is generated on first use and kept in FIELD_ENCRYPTION_KEY_FILE.
+FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY")
+FIELD_ENCRYPTION_KEY_FILE = os.environ.get(
+    "FIELD_ENCRYPTION_KEY_FILE", str(BASE_DIR / "field_encryption.key")
+)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
