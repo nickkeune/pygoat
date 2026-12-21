@@ -5,11 +5,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN addgroup -S app && adduser -S -G app app
+RUN addgroup -S -g 10001 app && adduser -S -D -H -u 10001 -G app app
 
-COPY --chown=app:app . .
+COPY --chown=10001:10001 . .
 
-USER app
+USER 10001
 
 EXPOSE 5010
 
