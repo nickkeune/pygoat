@@ -60,13 +60,17 @@ def resolve_public_url(url):
     if not host:
         raise UnsafeURLError("URL must include a host")
     try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise UnsafeURLError("Invalid host")
+    try:
         port = parts.port or ALLOWED_SCHEMES[scheme]
     except ValueError:
         raise UnsafeURLError("Invalid port")
 
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError):
+    except socket.gaierror:
         raise UnsafeURLError("Host could not be resolved")
     addresses = {ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos}
     if not addresses or not all(_is_public_ip(ip) for ip in addresses):
