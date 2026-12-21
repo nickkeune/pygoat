@@ -18,3 +18,4 @@ README*
 .vscode/
 .idea/
 field_encryption.key
+db.sqlite3
