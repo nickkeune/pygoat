@@ -225,6 +225,25 @@ class LabQuotaTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         new.put_archive.assert_called_once()
         new.start.assert_called_once()
+        self.assertIsNone(client.containers.create.call_args.kwargs["environment"])
+
+    @override_settings(LAB_CONTAINER_ENVIRONMENT={"crypto_failure_lab": {"CRYPTO_LAB_ADMIN_PASSWORD": "x" * 16}})
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_lab_container_environment_is_scoped_to_its_lab(self, get_client, _traefik):
+        Lab.objects.create(
+            name="crypto_failure_lab", build_location="dockerized_labs/crypto_failure_lab", port=5000
+        )
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.containers.create.return_value.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        resp = self.client.get("/challenge/start-lab/crypto_failure_lab/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(
+            client.containers.create.call_args.kwargs["environment"],
+            {"CRYPTO_LAB_ADMIN_PASSWORD": "x" * 16},
+        )
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")

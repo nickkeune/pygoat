@@ -447,6 +447,7 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
         network=getattr(settings, "DOCKER_NETWORK", "my_network"),
         mem_limit="512m",
         healthcheck=healthcheck,
+        environment=getattr(settings, "LAB_CONTAINER_ENVIRONMENT", {}).get(image) or None,
     )
     _copy_common_css(container)
     container.start()

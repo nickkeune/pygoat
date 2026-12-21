@@ -24,6 +24,9 @@
 {% if failure %}
     <h1>Login Failed</h1>
 {% endif %}
+{% if rate_limited %}
+    <h1>Too many failed login attempts. Try again later.</h1>
+{% endif %}
 <div class="container">
 </div>
 {% endif %}
@@ -31,7 +34,7 @@
 <br>
 <button class="coll2 btn btn-info" style="position: fixed; right:200px; bottom: 7px" onclick="toggleHint()">Hint</button>
 <div id="hint" class="lab code" style="display: none;">
-    Try to crack the MD5 hashes - they might be weak!
+    Passwords are stored as salted argon2id hashes, so offline cracking is no longer practical.
 </div>
 
 

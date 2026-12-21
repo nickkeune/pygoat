@@ -5,3 +5,9 @@ services:
       - "5000:5000"
     volumes:
       - .:/app
+    environment:
+      - CRYPTO_LAB_USER1_PASSWORD
+      - CRYPTO_LAB_ADMIN_PASSWORD
+      - CRYPTO_LAB_USER2_PASSWORD
+      - CRYPTO_LAB3_USERNAME
+      - CRYPTO_LAB3_PASSWORD

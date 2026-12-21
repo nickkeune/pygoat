@@ -204,3 +204,11 @@ SESSION_COOKIE_DOMAIN = os.environ.get("LAB_COOKIE_DOMAIN") or None
 CSRF_COOKIE_DOMAIN = SESSION_COOKIE_DOMAIN
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
+
+# Environment passed to UI-launched lab containers, keyed by lab image name.
+# Scoped per lab so other labs (some allow code execution) never see it.
+LAB_CONTAINER_ENVIRONMENT = {
+    "crypto_failure_lab": {
+        key: value for key, value in os.environ.items() if key.startswith(("CRYPTO_LAB_", "CRYPTO_LAB3_"))
+    },
+}
