@@ -30,8 +30,15 @@ def _post_path(post_id):
 def create_blog_post(title, content):
     """Create a new blog post with the given title and content."""
     post_id = str(uuid.uuid4())
-    with open(_post_path(post_id), "w") as f:
-        json.dump({"title": title, "content": content}, f)
+    path = _post_path(post_id)
+    tmp_path = f"{path}.tmp"
+    try:
+        with open(tmp_path, "w") as f:
+            json.dump({"title": title, "content": content}, f)
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
     return post_id
 
 
