@@ -53,6 +53,15 @@ def _challenge_bind_address() -> str:
     return getattr(settings, "CHALLENGE_BIND_ADDRESS", "127.0.0.1")
 
 
+def _challenge_endpoint(port) -> str:
+    host = _challenge_bind_address()
+    if host in ("", "0.0.0.0", "::", "127.0.0.1", "::1"):
+        host = "localhost"
+    elif ":" in host:
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
+
 def _get_challenge_container_name(user, chal) -> str:
     return f"chal-{user.id}-{chal.id}"
 
@@ -115,7 +124,7 @@ class DoItFast(View):
                         {
                             "message": "already running",
                             "status": "200",
-                            "endpoint": f"http://localhost:{user_chal.port}",
+                            "endpoint": _challenge_endpoint(user_chal.port),
                         }
                     )
                 # Container exited or was removed outside the app: replace it
@@ -176,7 +185,7 @@ class DoItFast(View):
             {
                 "message": "success",
                 "status": "200",
-                "endpoint": f"http://localhost:{port}",
+                "endpoint": _challenge_endpoint(port),
             }
         )
 

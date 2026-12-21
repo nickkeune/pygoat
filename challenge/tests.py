@@ -55,6 +55,15 @@ class DoItFastDockerTests(TestCase):
         get_client.return_value.containers.get.assert_called_once_with(f"chal-{self.user.id}-{self.chal.id}")
         stale.remove.assert_called_once_with(force=True)
 
+    @override_settings(CHALLENGE_BIND_ADDRESS="10.0.0.5")
+    @patch("challenge.views.get_docker_client")
+    def test_endpoint_uses_configured_bind_address(self, get_client):
+        self._mock_run(get_client)
+        resp = self.client.post("/challenge/do-it-fast")
+        self.assertEqual(resp.json()["endpoint"], "http://10.0.0.5:49153")
+        _, kwargs = get_client.return_value.containers.run.call_args
+        self.assertEqual(kwargs["ports"], {"5050/tcp": ("10.0.0.5", None)})
+
     @override_settings(LABS_PER_USER_LIMIT=1)
     @patch("challenge.views.get_docker_client")
     def test_running_containers_count_toward_limit(self, get_client):
