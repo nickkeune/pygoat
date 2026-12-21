@@ -39,6 +39,13 @@ This starts PyGoat, Traefik and everything the labs need.
    (Older Docker installs use `docker-compose up -d`.)
 3. The first run builds every lab image before the web app starts, which can take 10 minutes or more. Follow the progress with `docker compose logs -f migration`. Later runs reuse the images and start quickly.
    The web app runs as UID/GID 1000 and needs write access to the checkout (for `db.sqlite3`). If your user has a different UID, start it with `PYGOAT_UID=$(id -u) PYGOAT_GID=$(id -g) docker compose up -d`. The app and Traefik reach Docker only through API proxies (`docker-proxy`, `traefik-docker-proxy`) and never mount the Docker socket themselves.
+
+   Upgrading from a version where the web app ran as root: make the database writable and remove lab and challenge containers the old version started (the app can no longer see them):
+   ```bash
+   sudo chown "${PYGOAT_UID:-1000}:${PYGOAT_GID:-1000}" db.sqlite3
+   docker ps -aq --filter name=lab- | xargs -r docker rm -f
+   docker ps -aq --filter ancestor=rupak2001/do-it-fast | xargs -r docker rm -f
+   ```
 4. Open the app at <http://lvh.me:8000> (not `localhost`). Labs are served at `lab-<username>-<lab>.lvh.me` and are only accessible to the user who started them, which requires the login cookie to be shared across `*.lvh.me`.
 5. Stop everything with `docker compose down`.
 
