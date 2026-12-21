@@ -12,10 +12,9 @@ This lab demonstrates OWASP Top 10 vulnerability Identification and Authenticati
 
 2. Lab 2 - Admin Panel:
    - Uses Argon2 for password hashing
-   - Implements account lockout after 5 failed attempts
-   - 24-hour lockout period
-   - Tracks failed login attempts
-   - Vulnerable to denial of service by locking out admin
+   - Throttles failed logins per client and username with increasing delays (capped at 60 seconds) instead of a hard account lockout
+   - Returns the same message and runs the same Argon2 check for unknown usernames, wrong passwords and throttled attempts
+   - Uses default admin credentials disclosed during reconnaissance
 
 3. Lab 3 - Session Management:
    - Uses UUID-based session tokens
