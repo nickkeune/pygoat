@@ -3,7 +3,7 @@ services:
     build: .
     # manage.py creates the per-install SECRET_KEY file (.django_secret_key in
     # the mounted project directory) on first run; web reads the same file.
-    # Set DJANGO_SECRET_KEY to override it.
+    # Export DJANGO_SECRET_KEY on the host to override it.
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py seed_scoring &&
@@ -12,6 +12,7 @@ services:
              python manage.py startuplabs"
     environment:
       - PREBUILD_LABS_ON_STARTUP=true
+      - DJANGO_SECRET_KEY
     volumes:
       - .:/app
       - /var/run/docker.sock:/var/run/docker.sock
@@ -22,6 +23,7 @@ services:
     build: .
     command: gunicorn --bind 0.0.0.0:8000 --workers 6 --worker-class gthread --threads 4 --timeout 600 pygoat.wsgi
     environment:
+      - DJANGO_SECRET_KEY
       - LAB_DOMAIN=lvh.me
       - LAB_COOKIE_DOMAIN=.lvh.me
       - LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/
