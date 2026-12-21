@@ -1,9 +1,9 @@
 #!/bin/sh
 
-# Use a unique, unpublished signing key per container unless one is provided
-if [ -z "$DJANGO_SECRET_KEY" ]; then
-    DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
-    export DJANGO_SECRET_KEY
+# Use a unique, unpublished signing key per container unless one is provided.
+# It is kept in a file so `docker exec` commands and restarts use the same key.
+if [ -z "$DJANGO_SECRET_KEY" ] && [ ! -s .secret_key ]; then
+    (umask 077 && python -c 'import secrets; print(secrets.token_urlsafe(50))' > .secret_key)
 fi
 
 # Apply database migrations

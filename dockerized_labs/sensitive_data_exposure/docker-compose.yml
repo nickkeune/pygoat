@@ -3,6 +3,11 @@ services:
     build: .
     ports:
       - "8000:8000"
+    # Passed through only when set on the host
+    environment:
+      - DJANGO_SECRET_KEY
+      - DJANGO_DEBUG
+      - DJANGO_ALLOWED_HOSTS
     volumes:
       - .:/app
     command: >

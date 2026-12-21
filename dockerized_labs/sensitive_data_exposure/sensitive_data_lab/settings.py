@@ -7,10 +7,13 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-# entrypoint.sh generates a random per-container key when none is provided.
+# Without DJANGO_SECRET_KEY, entrypoint.sh writes a random per-container key to SECRET_KEY_FILE.
+SECRET_KEY_FILE = BASE_DIR / ".secret_key"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+if not SECRET_KEY and SECRET_KEY_FILE.is_file():
+    SECRET_KEY = SECRET_KEY_FILE.read_text().strip()
 if not SECRET_KEY:
-    raise ImproperlyConfigured("The DJANGO_SECRET_KEY environment variable must be set.")
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY or start the lab via entrypoint.sh.")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() in ("1", "true", "yes")
