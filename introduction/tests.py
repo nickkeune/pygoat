@@ -134,7 +134,9 @@ class SecretKeyLoadingTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as d:
             key_file = os.path.join(d, "key")
             open(key_file, "w").close()
+            os.chmod(key_file, 0o644)
             key = self.load_key("manage.py", DJANGO_SECRET_KEY_FILE=key_file).stdout.strip()
             self.assertTrue(key)
+            self.assertEqual(os.stat(key_file).st_mode & 0o777, 0o600)
             with open(key_file) as f:
                 self.assertEqual(f.read().strip(), key)
