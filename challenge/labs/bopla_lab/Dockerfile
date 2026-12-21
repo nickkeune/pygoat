@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 RUN adduser -D -H -u 10001 appuser
-USER appuser
+USER 10001
 
 EXPOSE 8080
 
