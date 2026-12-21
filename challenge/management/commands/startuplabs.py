@@ -37,21 +37,13 @@ class Command(BaseCommand):
 				self.stderr.write(self.style.WARNING("Skipping invalid lab entry without name/build_location."))
 				continue
 
-			try:
-				client.images.get(image)
-				self.stdout.write(f"Image '{image}' already exists. Skipping build.")
-				continue
-			except docker.errors.ImageNotFound:
-				pass
-			except Exception as exc:
-				self.stderr.write(self.style.ERROR(f"Failed to check image '{image}': {exc}"))
-				continue
-
 			build_path = os.path.join(settings.BASE_DIR, build_location)
 			if not os.path.exists(build_path):
 				self.stderr.write(self.style.ERROR(f"Build path not found for '{image}': {build_path}"))
 				continue
 
+			# Always rebuild (layer cache keeps unchanged labs fast) so upgrades
+			# replace stale lab images instead of reusing them by tag.
 			self.stdout.write(f"Building image '{image}' from {build_path}...")
 			try:
 				client.images.build(path=build_path, tag=image)
