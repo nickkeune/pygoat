@@ -1,67 +1,66 @@
 from flask import (
     Flask,
+    abort,
     make_response,
     render_template,
     request,
     redirect,
     url_for,
-    render_template_string,
 )
+import json
 import os
 import uuid
 
 app = Flask(__name__)
 
-# Directory to store blog posts
-BLOG_DIR = os.path.join(app.root_path, "templates", "blogs")
+# Blog posts are stored as data, never as template source.
+BLOG_DIR = os.path.join(app.root_path, "data", "blogs")
 os.makedirs(BLOG_DIR, exist_ok=True)
+
+
+def _post_path(post_id):
+    """Return the storage path for a post, or None if the id is not a UUID."""
+    try:
+        post_id = str(uuid.UUID(post_id))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return os.path.join(BLOG_DIR, f"{post_id}.json")
 
 
 def create_blog_post(title, content):
     """Create a new blog post with the given title and content."""
-    # Generate a unique filename using UUID
-    filename = f"{uuid.uuid4()}.html"
-    filepath = os.path.join(BLOG_DIR, filename)
+    post_id = str(uuid.uuid4())
+    path = _post_path(post_id)
+    tmp_path = f"{path}.tmp"
+    try:
+        with open(tmp_path, "w") as f:
+            json.dump({"title": title, "content": content}, f)
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+    return post_id
 
-    # Create the blog post template
-    blog_template_content = f"""
-{{% extends "base.html" %}}
-{{% block title %}}{ title }{{% endblock %}}
-{{% block content %}}
-<div class="box">
-    <h3>{ title }</h3>
-    <div class="content">
-        { content }
-    </div>
-</div>
-{{% endblock %}}
-"""
 
-    # rendered_blog = render_template_string(blog_template_content, title=title, content=content)
-
-    # Write the blog post to file
-    with open(filepath, "w") as f:
-        f.write(blog_template_content)
-
-    return filename
+def load_blog_post(post_id):
+    """Load a blog post by id, or return None if it does not exist."""
+    path = _post_path(post_id)
+    if path is None or not os.path.isfile(path):
+        return None
+    with open(path, "r") as f:
+        return json.load(f)
 
 
 def get_blog_posts():
     """Get a list of all blog posts."""
     posts = []
-    if os.path.exists(BLOG_DIR):
-        for filename in os.listdir(BLOG_DIR):
-            if filename.endswith(".html"):
-                filepath = os.path.join(BLOG_DIR, filename)
-                with open(filepath, "r") as f:
-                    content = f.read()
-                    # Extract title from the template
-                    title = (
-                        content.split("<h3>")[1].split("</h3>")[0]
-                        if "<h3>" in content
-                        else "Untitled"
-                    )
-                    posts.append({"filename": filename, "title": title})
+    for name in os.listdir(BLOG_DIR):
+        if not name.endswith(".json"):
+            continue
+        post_id = name[: -len(".json")]
+        post = load_blog_post(post_id)
+        if post is not None:
+            posts.append({"post_id": post_id, "title": post.get("title") or "Untitled"})
     return posts
 
 @app.route("/")
@@ -95,22 +94,19 @@ def create_blog():
     title = request.form.get("title", "Untitled")
     content = request.form.get("content", "")
 
-    # Patched the vulnerability: user input is no longer rendered as a template.
-    try:
-        # Create the blog post with the user's content directly
-        filename = create_blog_post(title, content)
-        return redirect(url_for("view_blog", filename=filename))
-    except Exception as e:
-        return f"Error: {str(e)}", 400
+    post_id = create_blog_post(title, content)
+    return redirect(url_for("view_blog", post_id=post_id))
 
 
-@app.route("/blog/<filename>")
-def view_blog(filename):
+@app.route("/blog/<post_id>")
+def view_blog(post_id):
     """View a specific blog post."""
-    try:
-        return render_template(f"blogs/{filename}")
-    except Exception as e:
-        return f"Blog post not found: {str(e)}", 404
+    post = load_blog_post(post_id)
+    if post is None:
+        abort(404)
+    return render_template(
+        "blog_post.html", title=post.get("title"), content=post.get("content")
+    )
 
 
 
@@ -120,4 +116,5 @@ def health_check():
     return "OK", 200
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5015, debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
+    app.run(host='0.0.0.0', port=5015, debug=debug)
