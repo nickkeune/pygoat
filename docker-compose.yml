@@ -76,13 +76,16 @@ services:
   traefik:
     image: traefik:latest
     container_name: traefik_proxy
+    # Same as traefik.yml, but discovering containers through traefik-docker-proxy
     command:
-      - "--configfile=/traefik.yml"
+      - "--api.insecure=true"
+      - "--providers.docker.endpoint=tcp://traefik-docker-proxy:2375"
+      - "--providers.docker.network=my_network"
+      - "--providers.docker.exposedByDefault=false"
+      - "--log.level=info"
     ports:
       - "80:80"
       - "8080:8080"
-    volumes:
-      - ./traefik.yml:/traefik.yml
     depends_on:
       - traefik-docker-proxy
     networks:
