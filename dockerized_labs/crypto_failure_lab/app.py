@@ -7,6 +7,7 @@ app = Flask(__name__)
 app.secret_key = os.environ["FLASK_SECRET_KEY"]
 app.config.update(
     PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=60),
+    SESSION_REFRESH_EACH_REQUEST=False,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
