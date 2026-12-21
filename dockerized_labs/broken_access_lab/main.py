@@ -36,8 +36,13 @@ def lab():
 def lab_login():
     if request.method == "POST":
         origin = request.headers.get("Origin")
-        if origin and urlparse(origin).netloc != request.host:
-            abort(403)
+        if origin:
+            try:
+                origin_host = urlparse(origin).netloc
+            except ValueError:
+                abort(403)
+            if origin_host != request.host:
+                abort(403)
         username = request.form.get("username")
         password = request.form.get("password")
         user = users.get(username)
