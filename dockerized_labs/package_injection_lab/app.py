@@ -5,6 +5,7 @@ from datetime import datetime
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
 # Simulated sensitive data
 SENSITIVE_DATA = {
