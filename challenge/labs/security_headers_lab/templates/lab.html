@@ -146,8 +146,11 @@ curl -I http://localhost:5011/transfer
             <p class="bp">
                 <strong>Demo Accounts:</strong>
                 <ul>
-                    <li>Username: <code>john_doe</code> | Password: <code>password123</code></li>
-                    <li>Username: <code>jane_smith</code> | Password: <code>securepass</code></li>
+                    {% for account in demo_credentials %}
+                    <li>Username: <code>{{ account.username }}</code> | Password: <code>{{ account.password }}</code></li>
+                    {% else %}
+                    <li>Demo account passwords are configured by the lab administrator.</li>
+                    {% endfor %}
                 </ul>
             </p>
             

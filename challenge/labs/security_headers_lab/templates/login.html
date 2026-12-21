@@ -37,18 +37,18 @@
         <div class="demo-accounts">
             <h5>Demo Accounts for Testing</h5>
             <div class="account-info">
+                {% for account in demo_credentials %}
                 <div class="account">
-                    <strong>Account 1:</strong><br>
-                    Username: <code>john_doe</code><br>
-                    Password: <code>password123</code><br>
-                    Balance: ₹25,000
+                    <strong>Account {{ loop.index }}:</strong><br>
+                    Username: <code>{{ account.username }}</code><br>
+                    Password: <code>{{ account.password }}</code><br>
+                    Balance: ₹{{ "{:,.0f}".format(account.balance) }}
                 </div>
+                {% else %}
                 <div class="account">
-                    <strong>Account 2:</strong><br>
-                    Username: <code>jane_smith</code><br>
-                    Password: <code>securepass</code><br>
-                    Balance: ₹15,000
+                    Demo account passwords are configured by the lab administrator.
                 </div>
+                {% endfor %}
             </div>
         </div>
 

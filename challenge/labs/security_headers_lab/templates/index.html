@@ -34,8 +34,11 @@
             <p class="bp">
                 <strong>Available Test Accounts:</strong>
                 <ul>
-                    <li><strong>Username:</strong> john_doe | <strong>Password:</strong> password123 | <strong>Balance:</strong> ₹25,000</li>
-                    <li><strong>Username:</strong> jane_smith | <strong>Password:</strong> securepass | <strong>Balance:</strong> ₹15,000</li>
+                    {% for account in demo_credentials %}
+                    <li><strong>Username:</strong> {{ account.username }} | <strong>Password:</strong> <code>{{ account.password }}</code> | <strong>Balance:</strong> ₹{{ "{:,.0f}".format(account.balance) }}</li>
+                    {% else %}
+                    <li>Demo account passwords are configured by the lab administrator.</li>
+                    {% endfor %}
                 </ul>
             </p>
             
