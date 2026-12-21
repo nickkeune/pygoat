@@ -30,8 +30,4 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.RunPython(dedupe_user_challenges, migrations.RunPython.noop),
-        migrations.AddConstraint(
-            model_name="userchallenge",
-            constraint=models.UniqueConstraint(fields=("user", "challenge"), name="unique_user_challenge"),
-        ),
     ]
