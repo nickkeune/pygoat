@@ -60,6 +60,7 @@ Released 2026-10-21. This is the first stable release of PyGoat v3. The v2 codeb
 ## 5. Security Fixes
 
 - Custom labs can only be created, edited or deleted by staff users. Build locations are restricted to `dockerized_labs/` and `challenge/labs/`. Previously any logged-in user could make the server build and run an image from any host path (#558).
+- The `do-it-fast` challenge flag is no longer published in `challenge/challenge.json`. Each start of the challenge gives the user's container a new random flag, and only that flag is accepted. Existing installs switch to the new `challenge/labs/do_it_fast` image on `migrate`.
 - ForwardAuth does not trust client-supplied `X-Forwarded-Host` headers, and it checks lab ownership correctly for usernames that contain hyphens (#408).
 
 ---

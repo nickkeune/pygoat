@@ -64,7 +64,7 @@ class SeedAndDefaultsTests(TestCase):
         medium = DifficultyLevel.objects.get(name="Medium")
         chal = Challenge.objects.create(
             name="c", docker_image="img", docker_port=1, start_port=1,
-            end_port=2, flag="flag{x}", point=50,
+            end_port=2, point=50,
         )
         lab = Lab.objects.create(name="l", build_location="x", port=1)
         self.assertEqual(chal.difficulty, medium)
@@ -78,7 +78,7 @@ class ChallengeSolveTests(TestCase):
         self.hard = DifficultyLevel.objects.get(name="Hard")
         self.chal = Challenge.objects.create(
             name="do-it-fast", docker_image="img", docker_port=1, start_port=1,
-            end_port=2, flag="flag{secret}", point=100, difficulty=self.hard,
+            end_port=2, point=100, difficulty=self.hard,
         )
         self.client.force_login(self.user)
         self.url = "/challenge/do-it-fast"
@@ -88,7 +88,9 @@ class ChallengeSolveTests(TestCase):
             container = get_client.return_value.containers.run.return_value
             container.id = "cid"
             container.ports = {"1/tcp": [{"HostPort": "8001"}]}
-            return self.client.post(self.url)
+            resp = self.client.post(self.url)
+            self.flag = get_client.return_value.containers.run.call_args.kwargs["environment"]["FLAG"]
+            return resp
 
     def _submit(self, flag):
         return self.client.put(
@@ -119,7 +121,7 @@ class ChallengeSolveTests(TestCase):
 
     def test_correct_flag_scores_with_difficulty(self):
         self._start()
-        resp = self._submit("flag{secret}")
+        resp = self._submit(self.flag)
         data = resp.json()
         self.assertTrue(data["correct"])
         score = LabScore.objects.get()
@@ -129,10 +131,25 @@ class ChallengeSolveTests(TestCase):
         self.assertTrue(UserChallenge.objects.get().is_solved)
         self.assertTrue(UserAchievement.objects.filter(user=self.user, milestone__name="First Blood").exists())
 
+    def test_published_seed_flag_is_rejected(self):
+        self._start()
+        self.assertFalse(self._submit("flag{do_it_fast}").json()["correct"])
+        self.assertFalse(LabScore.objects.exists())
+
+    def test_flag_is_per_user(self):
+        self._start()
+        alice_flag = self.flag
+        bob = User.objects.create_user("bob", password="pw")
+        self.client.force_login(bob)
+        self._start()
+        self.assertNotEqual(self.flag, alice_flag)
+        self.assertFalse(self._submit(alice_flag).json()["correct"])
+        self.assertTrue(self._submit(self.flag).json()["correct"])
+
     def test_resubmitting_does_not_double_score(self):
         self._start()
-        self._submit("flag{secret}")
-        self._submit("flag{secret}")
+        self._submit(self.flag)
+        self._submit(self.flag)
         self.assertEqual(LabScore.objects.count(), 1)
 
     def test_anonymous_cannot_submit(self):
@@ -141,7 +158,7 @@ class ChallengeSolveTests(TestCase):
 
     def test_changing_difficulty_multiplier_rescores(self):
         self._start()
-        self._submit("flag{secret}")
+        self._submit(self.flag)
         before = LabScore.objects.get().final_score
         self.hard.multiplier = self.hard.multiplier * 2
         self.hard.save()
@@ -149,7 +166,7 @@ class ChallengeSolveTests(TestCase):
 
     def test_dashboard_and_nav_show_score(self):
         self._start()
-        self._submit("flag{secret}")
+        self._submit(self.flag)
         pts = LabScore.objects.get().final_score
         self.assertContains(self.client.get("/scoring/dashboard/"), "do-it-fast")
         self.assertContains(self.client.get("/"), f"{pts} pts")

@@ -41,10 +41,10 @@ class Command(BaseCommand):
                 defaults={
                     "description": item.get("description", ""),
                     "docker_image": item.get("docker_image", ""),
+                    "build_location": item.get("build_location", ""),
                     "docker_port": item.get("docker_port", 0),
                     "start_port": item.get("start_port", 0),
                     "end_port": item.get("end_port", 0),
-                    "flag": item.get("flag", ""),
                     "point": item.get("point", 0),
                     "difficulty": diff_obj,
                 },
