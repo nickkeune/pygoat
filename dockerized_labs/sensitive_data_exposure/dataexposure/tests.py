@@ -83,6 +83,17 @@ class SensitiveDataProtectionTests(TestCase):
         raw_key = shown[0].split("Your API key is ")[1].split(".")[0]
         self.assertTrue(bob_data.check_api_key(raw_key))
 
+    def test_login_form_after_registration_posts_to_login(self):
+        response = self.client.post(
+            reverse("register"),
+            {"username": "dave", "password1": "Pw-dave-1234!", "password2": "Pw-dave-1234!"},
+        )
+        self.assertContains(response, f'action="{reverse("login")}"')
+        response = self.client.post(
+            reverse("login"), {"username": "dave", "password": "Pw-dave-1234!"}
+        )
+        self.assertEqual(int(self.client.session["_auth_user_id"]), response.wsgi_request.user.pk)
+
     def test_registration_key_is_not_stored_in_cookies(self):
         response = self.client.post(
             reverse("register"),
