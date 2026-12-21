@@ -31,10 +31,13 @@ class Command(BaseCommand):
 			return
 
 		for lab in labs:
-			image = _sanitize_image_name(lab.name or "")
+			image = lab.name
 			build_location = lab.build_location
 			if not image or not build_location:
 				self.stderr.write(self.style.WARNING("Skipping invalid lab entry without name/build_location."))
+				continue
+			if _sanitize_image_name(image) != image:
+				self.stderr.write(self.style.ERROR(f"Invalid lab name {image!r}: only alphanumerics, '-' and '_' are allowed."))
 				continue
 
 			try:

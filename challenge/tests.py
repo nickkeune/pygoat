@@ -276,11 +276,13 @@ class LabBuildLocationValidationTests(TestCase):
         client.images.get.side_effect = docker.errors.ImageNotFound("x")
         Lab.objects.create(name="evil", build_location="/tmp", port=1)
         Lab.objects.create(name="xss:lab", build_location="dockerized_labs/xss_lab", port=5006)
+        Lab.objects.create(name="xss_lab", build_location="dockerized_labs/xss_lab", port=5006)
         err = StringIO()
         call_command("startuplabs", stdout=StringIO(), stderr=err)
         self.assertIn("Invalid build location for 'evil'", err.getvalue())
+        self.assertIn("Invalid lab name 'xss:lab'", err.getvalue())
         client.images.build.assert_called_once()
-        self.assertEqual(client.images.build.call_args.kwargs["tag"], "xsslab")
+        self.assertEqual(client.images.build.call_args.kwargs["tag"], "xss_lab")
         self.assertEqual(
             client.images.build.call_args.kwargs["path"],
             _resolve_build_path("dockerized_labs/xss_lab"),
