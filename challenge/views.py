@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 from contextlib import contextmanager
 import re
+import secrets
 from django.conf import settings
 import time
 import requests
@@ -42,6 +43,14 @@ def check_traefik_reachable():
             continue
     print(f"Traefik unreachable on all attempted URLs: {traefik_urls}")
     return False
+
+def _new_challenge_flag() -> str:
+    return "flag{" + secrets.token_hex(16) + "}"
+
+
+def _hash_flag(flag: str) -> str:
+    return hashlib.sha256(flag.encode("utf-8")).hexdigest()
+
 
 class DoItFast(View):
     def get(self, request, challenge):
@@ -92,18 +101,24 @@ class DoItFast(View):
             if container is not None:
                 container.remove(force=True)
 
+        # Each container gets its own random flag, so no flag is shared
+        # between users or published with the source.
+        flag = _new_challenge_flag()
         container = None
         try:
+            if chal.build_location:
+                _ensure_image_built(client, chal.docker_image, chal.build_location)
             # Let Docker pick a free host port; checking from inside the web
             # container can't see ports in use on the Docker host.
             container = client.containers.run(
                 chal.docker_image,
                 detach=True,
                 ports={f"{chal.docker_port}/tcp": None},
+                environment={"FLAG": flag},
             )
             container.reload()
             port = int(container.ports[f"{chal.docker_port}/tcp"][0]["HostPort"])
-        except (docker.errors.DockerException, KeyError, IndexError, TypeError) as e:
+        except (docker.errors.DockerException, ValueError, KeyError, IndexError, TypeError) as e:
             if container is not None:
                 container.remove(force=True)
             return JsonResponse(
@@ -115,6 +130,7 @@ class DoItFast(View):
             user_chal = UserChallenge(user=request.user, challenge=chal)
         user_chal.container_id = container.id
         user_chal.port = port
+        user_chal.flag_hash = _hash_flag(flag)
         user_chal.is_live = True
         user_chal.save()
         start_tracking(request.user, "challenge", chal.id)
@@ -167,9 +183,6 @@ class DoItFast(View):
         if not isinstance(submitted, str) or not submitted:
             return JsonResponse({"message": "Flag is required", "status": "400"}, status=400)
 
-        # Challenge.flag is stored as "hashed_<sha256>" (see Challenge.save)
-        submitted_hash = "hashed_" + hashlib.sha256(submitted.strip().encode("utf-8")).hexdigest()
-
         try:
             user_chal = UserChallenge.objects.get(user=request.user, challenge=chal)
         except UserChallenge.DoesNotExist:
@@ -179,7 +192,9 @@ class DoItFast(View):
             )
 
         user_chal.no_of_attempt += 1
-        if not hmac.compare_digest(submitted_hash, chal.flag):
+        if not user_chal.flag_hash or not hmac.compare_digest(
+            _hash_flag(submitted.strip()), user_chal.flag_hash
+        ):
             user_chal.save()
             return JsonResponse({"message": "Incorrect flag", "status": "200", "correct": False})
 

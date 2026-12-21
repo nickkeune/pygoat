@@ -2,11 +2,12 @@ import json
 import os
 import threading
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import docker
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
+from django.conf import settings
 
 from challenge.models import Challenge, Lab, UserChallenge
 from challenge.views import _ensure_image_built, _resolve_build_path, _user_lab_lock, wait_for_health
@@ -18,7 +19,7 @@ class DoItFastDockerTests(TestCase):
         self.client.force_login(self.user)
         self.chal = Challenge.objects.create(
             name="do-it-fast", docker_image="img", docker_port=5050, start_port=1,
-            end_port=2, flag="flag{x}", point=100,
+            end_port=2, point=100,
         )
 
     def _mock_run(self, get_client, container_id="abc123", host_port="49153"):
@@ -33,11 +34,29 @@ class DoItFastDockerTests(TestCase):
         resp = self.client.post("/challenge/do-it-fast")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["endpoint"], "http://localhost:49153")
-        get_client.return_value.containers.run.assert_called_once_with(
-            "img", detach=True, ports={"5050/tcp": None}
+        run = get_client.return_value.containers.run
+        run.assert_called_once_with(
+            "img", detach=True, ports={"5050/tcp": None}, environment={"FLAG": ANY}
         )
+        flag = run.call_args.kwargs["environment"]["FLAG"]
+        self.assertRegex(flag, r"^flag\{[0-9a-f]{32}\}$")
         user_chal = UserChallenge.objects.get()
         self.assertEqual((user_chal.container_id, user_chal.port, user_chal.is_live), ("abc123", 49153, True))
+
+    @patch("challenge.views._ensure_image_built")
+    @patch("challenge.views.get_docker_client")
+    def test_start_builds_image_from_build_location(self, get_client, ensure_built):
+        self.chal.build_location = "challenge/labs/do_it_fast"
+        self.chal.save()
+        self._mock_run(get_client)
+        self.assertEqual(self.client.post("/challenge/do-it-fast").status_code, 200)
+        ensure_built.assert_called_once_with(get_client.return_value, "img", "challenge/labs/do_it_fast")
+
+    def test_seed_data_ships_no_flag(self):
+        with open(os.path.join(settings.BASE_DIR, "challenge", "challenge.json")) as f:
+            for item in json.load(f):
+                self.assertNotIn("flag", item)
+                _resolve_build_path(item["build_location"])
 
     @patch("challenge.views.get_docker_client", return_value=None)
     def test_start_without_docker_returns_503(self, _client):

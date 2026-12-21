@@ -1,6 +1,5 @@
 from django.db import models
 from django.contrib.auth.models import User
-import hashlib  # Import hashlib
 from django.core.exceptions import ValidationError  # Import ValidationError
 
 
@@ -9,12 +8,17 @@ class Challenge(models.Model):
     name = models.CharField(max_length=100, unique=True)
     description = models.TextField()
     docker_image = models.CharField(max_length=100, unique=True)
+    build_location = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Directory to build docker_image from when it is not present",
+    )
     docker_port = models.IntegerField()
     start_port = models.IntegerField()
     end_port = models.IntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    flag = models.CharField(max_length=100)
     point = models.IntegerField()
     difficulty = models.ForeignKey(
         "scoring.DifficultyLevel",
@@ -33,11 +37,6 @@ class Challenge(models.Model):
             raise ValidationError(
                 "Start port should be less than end port"
             )  # Raise ValidationError if start_port is greater than end_port
-        if self.flag:
-            if not self.flag.startswith("hashed_"):
-                self.flag = (
-                    "hashed_" + hashlib.sha256(self.flag.encode("utf-8")).hexdigest()
-                )
         if not self.difficulty_id:
             from scoring.services import default_difficulty
             self.difficulty = default_difficulty()
@@ -59,6 +58,8 @@ class UserChallenge(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     is_live = models.BooleanField(default=False)
     no_of_attempt = models.IntegerField(default=0)
+    # SHA-256 of the random flag given to this user's current container
+    flag_hash = models.CharField(max_length=64, blank=True, default="")
     is_solved = models.BooleanField(default=False)
 
     def __str__(self):
