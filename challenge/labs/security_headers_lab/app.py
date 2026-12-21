@@ -148,7 +148,7 @@ def login():
 
     if request.method == "POST":
         username = request.form.get("username", "").strip()
-        password = request.form.get("password", "").strip()
+        password = request.form.get("password", "")
 
         key = _login_key(username)
         if _is_locked_out(key):
