@@ -57,8 +57,8 @@ def _load_secret_key():
             existing = f.read().strip()
         if existing:
             return existing
+        os.chmod(SECRET_KEY_FILE, 0o600)
         fd = os.open(SECRET_KEY_FILE, os.O_WRONLY | os.O_TRUNC)
-        os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(key)
     return key
