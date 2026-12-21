@@ -5,8 +5,10 @@ This lab demonstrates OWASP Top 10 vulnerability Security Misconfiguration.
 ## Vulnerabilities Demonstrated
 
 1. Lab 1: Header-based Authentication
-   - Uses X-Host header for admin access
-   - Must match "admin.localhost:8000" to get secret key
+   - Shows why client-controlled headers such as X-Host must not grant admin access
+   - The secret key is only returned to a server-side admin session (`POST /lab1/login`)
+   - Configure via environment: `LAB1_ADMIN_PASSWORD`, `LAB1_SECRET_KEY`, `LAB1_AUTH_KEY`,
+     `FLASK_SECRET_KEY` (admin login and `X-Custom-Auth` checks are disabled when unset)
    
 2. Lab 2: Debug Mode Exploitation
    - Debug=True setting exposes stack traces

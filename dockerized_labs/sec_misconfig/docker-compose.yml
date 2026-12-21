@@ -11,3 +11,7 @@ services:
       - DEBUG=True
       - SECRET_KEY=your_secret_key_here
       - JWT_SECRET_KEY=jwt_secret_key_here
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-}
+      - LAB1_SECRET_KEY=${LAB1_SECRET_KEY:-}
+      - LAB1_ADMIN_PASSWORD=${LAB1_ADMIN_PASSWORD:-}
+      - LAB1_AUTH_KEY=${LAB1_AUTH_KEY:-}

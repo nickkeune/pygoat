@@ -7,6 +7,8 @@
 {% block content %}
 <div class="section">
     <div class="jumbotron">
+        <input type="password" id="adminPassword" placeholder="Admin password" autocomplete="current-password">
+        <button class="btn btn-info" type="button" onclick="login()">Admin Login</button>
         <button class="btn btn-info" type="button" onclick="getSecret()">Secret Key</button>
         <br><br>
         <h3 id="msg" style="display: none;"> </h3>
@@ -28,6 +30,28 @@
 </div>
 
 <script>
+    function login() {
+        const msgElement = document.getElementById('msg');
+        const passwordInput = document.getElementById('adminPassword');
+
+        fetch('/lab1/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({password: passwordInput.value})
+        })
+            .then(response => response.json())
+            .then(data => {
+                passwordInput.value = '';
+                msgElement.style.display = 'block';
+                msgElement.textContent = data.success ? 'Logged in as admin.' : 'Invalid credentials.';
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                msgElement.style.display = 'block';
+                msgElement.textContent = 'An error occurred while logging in.';
+            });
+    }
+
     function getSecret() {
         const msgElement = document.getElementById('msg');
 
@@ -37,9 +61,12 @@
                 msgElement.style.display = 'block';
 
                 if (data.secret) {
-                    msgElement.innerHTML = `Success. You have the secret key: <pre>${data.secret}</pre>`;
+                    msgElement.textContent = 'Success. You have the secret key: ';
+                    const pre = document.createElement('pre');
+                    pre.textContent = data.secret;
+                    msgElement.appendChild(pre);
                 } else {
-                    msgElement.innerHTML = `Only admin.localhost:8000 can access, Your X-Host is None`;
+                    msgElement.textContent = 'Only an authenticated admin session can access the secret key.';
                 }
             })
             .catch(error => {
