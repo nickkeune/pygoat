@@ -18,7 +18,7 @@ RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 RUN useradd --create-home --uid 1000 appuser && chown -R appuser:appuser /app
-USER appuser
+USER 1000
 
 # Expose port
 EXPOSE 9000
