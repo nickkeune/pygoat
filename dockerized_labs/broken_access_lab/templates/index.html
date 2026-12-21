@@ -33,8 +33,8 @@
                 The main aim of this lab is to login with admin privileges to get the secret key.
             </p>
             <p class="bp">
-                <b>Hint:</b> Every time a valid user logs in, a cookie called <code>admin</code> is set. When logged in as <code>jack</code> 
-                it is set to 0. Can you modify this to gain admin access?
+                <b>Hint:</b> After a valid login, the server stores only your username in a signed session and looks up your
+                role server-side. Can you still find a way to gain admin access?
             </p>
             <div align="right">
                 <button type="button" onclick="window.location.href='/lab'">Access Lab</button>

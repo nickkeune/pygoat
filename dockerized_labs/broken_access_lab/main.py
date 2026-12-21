@@ -1,9 +1,11 @@
-from flask import Flask, render_template, request, make_response, redirect, url_for
+from flask import Flask, abort, render_template, request, session
+from urllib.parse import urlparse
 from dataclasses import dataclass
 import os
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
+app.config["SESSION_COOKIE_NAME"] = "broken_access_lab_session"
 
 
 @dataclass
@@ -32,35 +34,37 @@ def lab():
 
 @app.route("/lab/login", methods=["GET", "POST"])
 def lab_login():
-    if request.cookies.get("admin") == "1":
-        return render_template(
-            "result.html",
-            username="admin",
-            message="Welcome Admin! Secret key: ADMIN_KEY_123",
-        )
-
     if request.method == "POST":
+        origin = request.headers.get("Origin")
+        if origin:
+            try:
+                origin_host = urlparse(origin).netloc
+            except ValueError:
+                abort(403)
+            if origin_host != request.host:
+                abort(403)
         username = request.form.get("username")
         password = request.form.get("password")
+        user = users.get(username)
+        if user is None or user.password != password:
+            session.pop("username", None)
+            return render_template("result.html", message="Invalid credentials")
+        session.clear()
+        session["username"] = user.username
 
-    if username in users and users[username].password == password:
-        user = users[username]
-        response = make_response(
-            render_template(
-                "result.html",
-                username=username,
-                message=(
-                    "Welcome back!"
-                    if not user.is_admin
-                    else "Welcome Admin! Secret key: ADMIN_KEY_123"
-                ),
-            )
-        )
-        # Set admin cookie - intentionally vulnerable
-        response.set_cookie("admin", "0" if not user.is_admin else "1", max_age=200)
-        return response
+    user = users.get(session.get("username"))
+    if user is None:
+        return render_template("result.html", message="Invalid credentials")
 
-    return render_template("result.html", message="Invalid credentials")
+    return render_template(
+        "result.html",
+        username=user.username,
+        message=(
+            "Welcome Admin! Secret key: ADMIN_KEY_123"
+            if user.is_admin
+            else "Welcome back!"
+        ),
+    )
 
 @app.route("/health")
 def health_check():
