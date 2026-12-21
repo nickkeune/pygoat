@@ -61,6 +61,11 @@ class UserChallenge(models.Model):
     no_of_attempt = models.IntegerField(default=0)
     is_solved = models.BooleanField(default=False)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "challenge"], name="unique_user_challenge"),
+        ]
+
     def __str__(self):
         return f"{self.user.username} - {self.challenge.name}"
 

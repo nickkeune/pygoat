@@ -43,6 +43,41 @@ def check_traefik_reachable():
     print(f"Traefik unreachable on all attempted URLs: {traefik_urls}")
     return False
 
+CHALLENGE_OWNER_LABEL = "pygoat.challenge.owner"
+CHALLENGE_ID_LABEL = "pygoat.challenge.id"
+CHALLENGE_MEM_LIMIT = "512m"
+CHALLENGE_PIDS_LIMIT = 256
+
+
+def _challenge_bind_address() -> str:
+    return getattr(settings, "CHALLENGE_BIND_ADDRESS", "127.0.0.1")
+
+
+def _challenge_endpoint(port) -> str:
+    host = _challenge_bind_address()
+    if host in ("", "0.0.0.0", "::", "127.0.0.1", "::1"):
+        host = "localhost"
+    elif ":" in host:
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
+
+def _get_challenge_container_name(user, chal) -> str:
+    return f"chal-{user.id}-{chal.id}"
+
+
+def _get_user_challenge_containers(client, user, all=False):
+    return client.containers.list(
+        all=all, filters={"label": f"{CHALLENGE_OWNER_LABEL}={user.id}"}
+    )
+
+
+def _count_running_user_containers(client, user, exclude_name=None) -> int:
+    """Running lab and challenge containers of a user, for the per-user quota."""
+    containers = list(_get_user_containers(client, user.username)) + list(_get_user_challenge_containers(client, user))
+    return sum(1 for c in containers if c.status == "running" and c.name != exclude_name)
+
+
 class DoItFast(View):
     def get(self, request, challenge):
         if not request.user.is_authenticated:
@@ -77,52 +112,80 @@ class DoItFast(View):
                 status=503,
             )
 
-        user_chal = UserChallenge.objects.filter(user=request.user, challenge=chal).first()
-        if user_chal and user_chal.is_live:
-            container = _get_container_or_none(client, user_chal.container_id)
-            if container is not None and container.status == "running":
+        per_user_limit = getattr(settings, "LABS_PER_USER_LIMIT", 3)
+        container_name = _get_challenge_container_name(request.user, chal)
+        with _user_lab_lock(request.user.username):
+            user_chal = UserChallenge.objects.filter(user=request.user, challenge=chal).first()
+            container = None
+            if user_chal and user_chal.is_live:
+                container = _get_container_or_none(client, user_chal.container_id)
+                if container is not None and container.status == "running":
+                    return JsonResponse(
+                        {
+                            "message": "already running",
+                            "status": "200",
+                            "endpoint": _challenge_endpoint(user_chal.port),
+                        }
+                    )
+                # Container exited or was removed outside the app: replace it
+                if container is not None:
+                    container.remove(force=True)
+
+            # Drop any leftover container of this user's challenge the DB no longer tracks
+            stale = _get_container_or_none(client, container_name)
+            if stale is not None and (container is None or stale.id != container.id):
+                stale.remove(force=True)
+
+            try:
+                running = _count_running_user_containers(client, request.user)
+            except Exception:
                 return JsonResponse(
-                    {
-                        "message": "already running",
-                        "status": "200",
-                        "endpoint": f"http://localhost:{user_chal.port}",
-                    }
+                    {"message": "Unable to verify user container quota", "status": "503", "endpoint": "None"},
+                    status=503,
                 )
-            # Container exited or was removed outside the app: replace it
-            if container is not None:
-                container.remove(force=True)
+            if running >= per_user_limit:
+                return JsonResponse(
+                    {"message": f"Per-user lab limit reached ({per_user_limit})", "status": "429", "endpoint": "None"},
+                    status=429,
+                )
 
-        container = None
-        try:
-            # Let Docker pick a free host port; checking from inside the web
-            # container can't see ports in use on the Docker host.
-            container = client.containers.run(
-                chal.docker_image,
-                detach=True,
-                ports={f"{chal.docker_port}/tcp": None},
-            )
-            container.reload()
-            port = int(container.ports[f"{chal.docker_port}/tcp"][0]["HostPort"])
-        except (docker.errors.DockerException, KeyError, IndexError, TypeError) as e:
-            if container is not None:
-                container.remove(force=True)
-            return JsonResponse(
-                {"message": f"Failed to start challenge: {e}", "status": "500", "endpoint": "None"},
-                status=500,
-            )
+            container = None
+            try:
+                # Let Docker pick a free host port; checking from inside the web
+                # container can't see ports in use on the Docker host.
+                container = client.containers.run(
+                    chal.docker_image,
+                    detach=True,
+                    name=container_name,
+                    labels={
+                        CHALLENGE_OWNER_LABEL: str(request.user.id),
+                        CHALLENGE_ID_LABEL: str(chal.id),
+                    },
+                    mem_limit=CHALLENGE_MEM_LIMIT,
+                    pids_limit=CHALLENGE_PIDS_LIMIT,
+                    ports={f"{chal.docker_port}/tcp": (_challenge_bind_address(), None)},
+                )
+                container.reload()
+                port = int(container.ports[f"{chal.docker_port}/tcp"][0]["HostPort"])
+            except (docker.errors.DockerException, KeyError, IndexError, TypeError) as e:
+                if container is not None:
+                    container.remove(force=True)
+                return JsonResponse(
+                    {"message": f"Failed to start challenge: {e}", "status": "500", "endpoint": "None"},
+                    status=500,
+                )
 
-        if user_chal is None:
-            user_chal = UserChallenge(user=request.user, challenge=chal)
-        user_chal.container_id = container.id
-        user_chal.port = port
-        user_chal.is_live = True
-        user_chal.save()
+            UserChallenge.objects.update_or_create(
+                user=request.user,
+                challenge=chal,
+                defaults={"container_id": container.id, "port": port, "is_live": True},
+            )
         start_tracking(request.user, "challenge", chal.id)
         return JsonResponse(
             {
                 "message": "success",
                 "status": "200",
-                "endpoint": f"http://localhost:{port}",
+                "endpoint": _challenge_endpoint(port),
             }
         )
 
@@ -385,13 +448,10 @@ def start_lab(request, lab_image_name):
             container = _get_container_or_none(client, container_name)
             if container is None or container.status != 'running':
                 try:
-                    running_others = [
-                        c for c in _get_user_containers(client, username)
-                        if c.name != container_name and c.status == 'running'
-                    ]
+                    running_others = _count_running_user_containers(client, request.user, exclude_name=container_name)
                 except Exception:
                     return JsonResponse({'status': 'error', 'message': 'Unable to verify user container quota'}, status=503)
-                if len(running_others) >= per_user_limit:
+                if running_others >= per_user_limit:
                     return JsonResponse({'status': 'error', 'message': f'Per-user lab limit reached ({per_user_limit})'}, status=429)
 
             if container is None:
