@@ -7,3 +7,5 @@ services:
       - .:/app
     environment:
       - FLASK_ENV=development
+      - AUTH_LAB_ADMIN_PASSWORD
+      - AUTH_LAB_LAB3_ADMIN_PASSWORD

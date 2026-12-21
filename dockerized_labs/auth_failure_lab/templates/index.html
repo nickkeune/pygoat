@@ -116,9 +116,9 @@
                     This lab simulates an admin panel with account lockout protection. Through reconnaissance, we discovered:
                 </p>
                 <ul>
-                    <li>Admin username: <code>admin_pygoat@pygoat.com</code></li>
+                    <li>Admin username: <code>{{ admin_username }}</code></li>
                     <li>Password hash:
-                        <pre class="code">$argon2id$v=19$m=65536,t=3,p=4$Ub40KHiEbH9I3Bsd4VHQDA$4zsIHDmAbejFJmaZq8a2yVIJdHvfylDlQ85w3YRLMSQ</pre>
+                        <pre class="code">{{ admin_hash }}</pre>
                     </li>
                 </ul>
                 <p class="bp">Can you access the admin panel or find a way to prevent the real admin from accessing it?</p>
@@ -143,9 +143,9 @@
                 <p class="bp">
                     These are the credentals of different users, try to get some unauthorize access.
                 </p><br>
-                    <span> username : <code>User1</code> | password : <code>password1</code> </span><br>
-                    <span> username : <code>User2</code> | password : <code>password2</code> </span><br>
-                    <span> username : <code>User3</code> | password : <code>password3</code> </span>
+                    {% for username, password in demo_credentials.items() %}
+                    <span> username : <code>{{ username }}</code> | password : <code>{{ password }}</code> </span><br>
+                    {% endfor %}
                 </ul>
                 <div align="right">
                     <button type="button" onclick="window.location.href='/lab3'">Access Lab 3</button>
