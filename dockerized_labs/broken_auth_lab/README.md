@@ -4,13 +4,10 @@ This is a deliberately vulnerable web application that demonstrates common authe
 
 ## Vulnerabilities Included
 
-1. Weak Password Requirements
-2. Plain Text Password Storage
-3. Insecure Session Management
-4. Vulnerable "Remember Me" Functionality
-5. Predictable Password Reset Tokens
-6. No Brute Force Protection
-7. Debug Mode Enabled in Production
+1. Insecure Session Management
+2. Vulnerable "Remember Me" Functionality
+3. Predictable Password Reset Tokens
+4. Debug Mode Enabled in Production
 
 ## Setup Instructions
 
@@ -28,36 +25,29 @@ This is a deliberately vulnerable web application that demonstrates common authe
    ```
 4. Access the lab at http://localhost:5000
 
-### Default Credentials
+### Seeded Accounts
 
-The lab comes with two pre-configured users:
-- Admin User:
-  - Username: admin
-  - Password: admin123
-  - Email: admin@example.com
+The lab seeds two accounts, `admin` (admin@example.com) and `user` (user@example.com).
+Their passwords are not hardcoded: set `BROKEN_AUTH_ADMIN_PASSWORD` and
+`BROKEN_AUTH_USER_PASSWORD` (at least 12 characters) to choose them, or leave them unset
+and a random password is generated and printed to the container logs at startup.
 
-- Regular User:
-  - Username: user
-  - Password: password123
-  - Email: user@example.com
+Passwords are stored as salted hashes, registration requires at least 12 characters, and
+`/login` is rate limited per IP and per account after repeated failures.
 
 ## Lab Exercises
 
-1. **Password Policy Bypass**
-   - Try to create accounts with weak passwords
-   - Observe the lack of password requirements
-
-2. **Session Token Analysis**
+1. **Session Token Analysis**
    - Login with remember me enabled
    - Analyze the session cookie structure
    - Try to manipulate the session token
 
-3. **Password Reset Exploitation**
+2. **Password Reset Exploitation**
    - Request a password reset
    - Analyze the reset token generation
    - Try to predict or manipulate reset tokens
 
-4. **Role Escalation**
+3. **Role Escalation**
    - Login as a regular user
    - Try to escalate privileges to admin
 
