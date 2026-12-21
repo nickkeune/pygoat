@@ -5,3 +5,7 @@ services:
       - "5010:5010"
     volumes:
       - .:/app
+      - instance:/app/instance
+
+volumes:
+  instance:
