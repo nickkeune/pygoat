@@ -13,15 +13,14 @@ from django.views.decorators.csrf import csrf_exempt
 from challenge.models import Lab
 from challenge.views import (
     LAB_ACCESS_TOKEN_PARAM,
-    LAB_ACCESS_TOKEN_SALT,
-    LAB_AUTH_COOKIE_SALT,
     LAB_HOST_RE,
     _get_container_or_none,
     _is_owned_by,
     _sanitize_image_name,
     get_docker_client,
-    lab_claims_match,
-    make_lab_auth_cookie,
+    lab_access_token_valid,
+    lab_cookie_valid,
+    redeem_lab_access_token,
 )
 
 from .forms import NewUserForm
@@ -86,9 +85,10 @@ def traefik_auth_verify(request):
     Traefik ForwardAuth target for lab subdomains lab-u<user id>-<known lab>.<LAB_DOMAIN>.
 
     The main app's session cookie is host-only and never reaches lab hosts.
-    start_lab links to the lab with a short-lived signed token; this view
+    start_lab links to the lab with a short-lived one-time token; this view
     checks it against the lab container's owner label and swaps it for a
-    signed cookie scoped to that one lab host, which later requests present.
+    random cookie scoped to that one lab host, which later requests present.
+    Both are stored server-side and die with the user's PyGoat login session.
     """
     # Set by Traefik from the real Host header (trustForwardHeader is off)
     host = request.headers.get("X-Forwarded-Host", "").split(":")[0].lower()
@@ -112,15 +112,15 @@ def traefik_auth_verify(request):
     uri = urlsplit(request.headers.get("X-Forwarded-Uri", "/"))
     query = parse_qsl(uri.query, keep_blank_values=True)
     tokens = [value for key, value in query if key == LAB_ACCESS_TOKEN_PARAM]
-    if tokens and lab_claims_match(
-        tokens[-1], LAB_ACCESS_TOKEN_SALT,
-        getattr(settings, "LAB_ACCESS_TOKEN_MAX_AGE", 120), host, owner_id,
-    ):
+    if tokens and lab_access_token_valid(tokens[-1], host, owner_id):
         client = get_docker_client()
         if client is None:
             return HttpResponse(status=503)
         container = _get_container_or_none(client, f"lab-u{owner_id}-{lab}")
         if container is None or not _is_owned_by(container, owner_id):
+            return HttpResponse(status=403)
+        cookie_token = redeem_lab_access_token(tokens[-1], host, owner_id)
+        if cookie_token is None:
             return HttpResponse(status=403)
 
         # Non-2xx replies go back to the browser, so this sets a cookie on
@@ -134,7 +134,7 @@ def traefik_auth_verify(request):
         response["Cache-Control"] = "no-store"
         response.set_cookie(
             getattr(settings, "LAB_AUTH_COOKIE_NAME", "pygoat_lab_auth"),
-            make_lab_auth_cookie(owner_id, host),
+            cookie_token,
             max_age=getattr(settings, "LAB_AUTH_COOKIE_MAX_AGE", 8 * 60 * 60),
             httponly=True,
             samesite="Lax",
@@ -142,10 +142,7 @@ def traefik_auth_verify(request):
         return response
 
     cookie = request.COOKIES.get(getattr(settings, "LAB_AUTH_COOKIE_NAME", "pygoat_lab_auth"))
-    if cookie and lab_claims_match(
-        cookie, LAB_AUTH_COOKIE_SALT,
-        getattr(settings, "LAB_AUTH_COOKIE_MAX_AGE", 8 * 60 * 60), host, owner_id,
-    ):
+    if cookie and lab_cookie_valid(cookie, host, owner_id):
         response = HttpResponse(status=200)
         response["X-Forwarded-User"] = str(owner_id)
         return response

@@ -1,7 +1,7 @@
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.generic import View
-from .models import Challenge, UserChallenge, Lab
+from .models import Challenge, UserChallenge, Lab, LabAccessGrant
 from scoring.services import start_tracking, complete_tracking
 import docker
 
@@ -20,8 +20,14 @@ import tempfile
 from contextlib import contextmanager
 from urllib.parse import urlencode
 import re
+import secrets
+from datetime import timedelta
+from importlib import import_module
 from django.conf import settings
-from django.core import signing
+from django.contrib.auth import HASH_SESSION_KEY, SESSION_KEY
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 import time
 import requests
 
@@ -209,8 +215,6 @@ def _sanitize_image_name(name: str) -> str:
 # sanitized usernames can, and is also stored as a label on each container.
 LAB_OWNER_LABEL = "pygoat.owner_id"
 LAB_ACCESS_TOKEN_PARAM = "pygoat_lab_token"
-LAB_ACCESS_TOKEN_SALT = "pygoat.lab-access-token"
-LAB_AUTH_COOKIE_SALT = "pygoat.lab-auth-cookie"
 LAB_HOST_RE = re.compile(r"lab-u([0-9]+)-(.+)")
 
 
@@ -227,25 +231,71 @@ def _is_owned_by(container, user_id) -> bool:
     return isinstance(labels, dict) and labels.get(LAB_OWNER_LABEL) == str(user_id)
 
 
-def make_lab_access_token(user_id, host: str) -> str:
-    """Short-lived token that /auth/verify/ exchanges for a lab host cookie."""
-    return signing.dumps({"h": host.lower(), "u": int(user_id)}, salt=LAB_ACCESS_TOKEN_SALT)
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
-def make_lab_auth_cookie(user_id, host: str) -> str:
-    return signing.dumps({"h": host.lower(), "u": int(user_id)}, salt=LAB_AUTH_COOKIE_SALT)
-
-
-def lab_claims_match(value, salt, max_age, host: str, user_id) -> bool:
-    try:
-        claims = signing.loads(value, salt=salt, max_age=max_age)
-    except signing.BadSignature:
-        return False
-    return (
-        isinstance(claims, dict)
-        and claims.get("h") == host.lower()
-        and claims.get("u") == int(user_id)
+def _new_grant(user, host, session_key, kind, max_age) -> str:
+    token = secrets.token_urlsafe(32)
+    LabAccessGrant.objects.create(
+        token_hash=_hash_token(token),
+        kind=kind,
+        user=user,
+        host=host.lower(),
+        session_key=session_key,
+        expires_at=timezone.now() + timedelta(seconds=max_age),
     )
+    return token
+
+
+def issue_lab_access_token(request, host: str) -> str:
+    """Short-lived, one-time token that /auth/verify/ exchanges for a lab host cookie."""
+    if not request.session.session_key:
+        request.session.save()
+    LabAccessGrant.objects.filter(expires_at__lte=timezone.now()).delete()
+    return _new_grant(
+        request.user, host, request.session.session_key, LabAccessGrant.ACCESS,
+        getattr(settings, "LAB_ACCESS_TOKEN_MAX_AGE", 120),
+    )
+
+
+def _live_grant(token, kind, host: str, user_id):
+    """The grant for token, if unexpired and its issuing login session is still live."""
+    if not token:
+        return None
+    grant = LabAccessGrant.objects.select_related("user").filter(
+        token_hash=_hash_token(token), kind=kind, host=host.lower(),
+        user_id=user_id, expires_at__gt=timezone.now(),
+    ).first()
+    if grant is None or not grant.user.is_active:
+        return None
+    data = import_module(settings.SESSION_ENGINE).SessionStore(grant.session_key).load()
+    session_hash = data.get(HASH_SESSION_KEY)
+    if str(data.get(SESSION_KEY)) != str(user_id) or not session_hash:
+        return None
+    if not constant_time_compare(session_hash, grant.user.get_session_auth_hash()):
+        return None
+    return grant
+
+
+def lab_access_token_valid(token, host: str, user_id) -> bool:
+    return _live_grant(token, LabAccessGrant.ACCESS, host, user_id) is not None
+
+
+def redeem_lab_access_token(token, host: str, user_id):
+    """Consume an access token and return a lab cookie token, or None."""
+    with transaction.atomic():
+        grant = _live_grant(token, LabAccessGrant.ACCESS, host, user_id)
+        if grant is None or not LabAccessGrant.objects.filter(pk=grant.pk).delete()[0]:
+            return None
+        return _new_grant(
+            grant.user, host, grant.session_key, LabAccessGrant.COOKIE,
+            getattr(settings, "LAB_AUTH_COOKIE_MAX_AGE", 8 * 60 * 60),
+        )
+
+
+def lab_cookie_valid(token, host: str, user_id) -> bool:
+    return _live_grant(token, LabAccessGrant.COOKIE, host, user_id) is not None
 
 
 def _get_lab_config(lab_image_name: str) -> dict:
@@ -522,7 +572,7 @@ def start_lab(request, lab_image_name):
         # Issued after provisioning so slow builds don't expire the token
         lab_url = f"http://{lab_host}"
         if getattr(settings, "LAB_FORWARD_AUTH_URL", ""):
-            token = make_lab_access_token(user_id, lab_host)
+            token = issue_lab_access_token(request, lab_host)
             lab_url += "/?" + urlencode({LAB_ACCESS_TOKEN_PARAM: token})
         return JsonResponse({'status': 'created' if created else 'ready', 'url': lab_url})
 

@@ -375,7 +375,7 @@ class LabOwnershipTests(TestCase):
         client.containers.create.assert_called_once()
         client.networks.create.return_value.connect.assert_not_called()
 
-    @patch("challenge.views.make_lab_access_token", return_value="tok")
+    @patch("challenge.views.issue_lab_access_token", return_value="tok")
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")
     def test_access_token_is_issued_after_lab_is_healthy(self, get_client, _traefik, make_token):

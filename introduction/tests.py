@@ -1,13 +1,26 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlencode
 
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core import signing
 from django.test import Client, TestCase, override_settings
 
-from challenge.models import Lab
-from challenge.views import LAB_OWNER_LABEL, make_lab_access_token, make_lab_auth_cookie
+from challenge.models import Lab, LabAccessGrant
+from challenge.views import LAB_OWNER_LABEL, issue_lab_access_token, redeem_lab_access_token
+
+
+def make_lab_access_token(user, host, client=None):
+    client = client or Client()
+    client.force_login(user)
+    request = SimpleNamespace(user=user, session=client.session)
+    return issue_lab_access_token(request, host)
+
+
+def make_lab_auth_cookie(user, host):
+    return redeem_lab_access_token(make_lab_access_token(user, host), host, user.pk)
 
 
 @override_settings(LAB_DOMAIN="lvh.me")
@@ -34,7 +47,7 @@ class TraefikAuthVerifyTests(TestCase):
 
     def exchange(self, user, host=None):
         host = host or self.host
-        token = make_lab_access_token(user.pk, host)
+        token = make_lab_access_token(user, host)
         return self.verify(host, "/lab1?" + urlencode({"q": "x", "pygoat_lab_token": token}))
 
     def test_token_is_exchanged_for_host_only_cookie(self):
@@ -60,7 +73,7 @@ class TraefikAuthVerifyTests(TestCase):
         self.assertEqual(self.verify(self.host).status_code, 401)
 
     def test_cookie_for_other_lab_host_is_rejected(self):
-        cookie = make_lab_auth_cookie(self.alice.pk, f"lab-u{self.alice.pk}-sql_injection_lab.lvh.me")
+        cookie = make_lab_auth_cookie(self.alice, f"lab-u{self.alice.pk}-sql_injection_lab.lvh.me")
         self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 403)
 
     def test_token_for_other_user_is_rejected(self):
@@ -77,18 +90,52 @@ class TraefikAuthVerifyTests(TestCase):
         self.assertEqual(resp.status_code, 403)
 
     def test_token_redirect_stays_on_lab_host(self):
-        token = make_lab_access_token(self.alice.pk, self.host)
+        token = make_lab_access_token(self.alice, self.host)
         resp = self.verify(self.host, "//evil.com/x?pygoat_lab_token=" + token)
         self.assertEqual(resp["Location"], f"http://{self.host}/x")
 
     def test_username_style_host_is_forbidden(self):
-        cookie = make_lab_auth_cookie(self.alice.pk, "lab-alice-xss_lab.lvh.me")
+        cookie = make_lab_auth_cookie(self.alice, "lab-alice-xss_lab.lvh.me")
         self.assertEqual(self.verify("lab-alice-xss_lab.lvh.me", cookie=cookie).status_code, 403)
 
     def test_unknown_lab_is_forbidden(self):
         host = f"lab-u{self.alice.pk}-not_a_lab.lvh.me"
-        cookie = make_lab_auth_cookie(self.alice.pk, host)
+        cookie = make_lab_auth_cookie(self.alice, host)
         self.assertEqual(self.verify(host, cookie=cookie).status_code, 403)
+
+    def test_access_token_is_single_use(self):
+        token = make_lab_access_token(self.alice, self.host)
+        uri = "/?pygoat_lab_token=" + token
+        self.assertEqual(self.verify(self.host, uri).status_code, 302)
+        self.client.cookies.clear()
+        self.assertEqual(self.verify(self.host, uri).status_code, 403)
+
+    def test_cookie_signed_with_secret_key_is_rejected(self):
+        forged = signing.dumps({"h": self.host, "u": self.alice.pk}, salt="pygoat.lab-auth-cookie")
+        self.assertEqual(self.verify(self.host, cookie=forged).status_code, 403)
+
+    def test_grants_store_only_token_hashes(self):
+        cookie = make_lab_auth_cookie(self.alice, self.host)
+        self.assertFalse(LabAccessGrant.objects.filter(token_hash=cookie).exists())
+
+    def test_logout_revokes_lab_cookie(self):
+        main = Client()
+        token = make_lab_access_token(self.alice, self.host, client=main)
+        cookie = redeem_lab_access_token(token, self.host, self.alice.pk)
+        self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 200)
+        main.post("/logout/")
+        self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 403)
+
+    def test_deactivated_user_loses_lab_access(self):
+        cookie = make_lab_auth_cookie(self.alice, self.host)
+        User.objects.filter(pk=self.alice.pk).update(is_active=False)
+        self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 403)
+
+    def test_password_change_revokes_lab_cookie(self):
+        cookie = make_lab_auth_cookie(self.alice, self.host)
+        self.alice.set_password("new-pw")
+        self.alice.save()
+        self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 403)
 
     def test_foreign_domain_is_rejected(self):
         self.assertEqual(self.verify(f"lab-u{self.alice.pk}-xss_lab.evil.com").status_code, 400)
