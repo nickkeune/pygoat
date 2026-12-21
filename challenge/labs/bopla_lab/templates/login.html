@@ -24,10 +24,12 @@
         <div class="section">
             <h4>Test Credentials</h4>
             <div class="bp">
-                Accounts: <code>user1</code> (Developer), <code>user2</code> (Manager), <code>admin</code> (Admin).<br>
-                Passwords are set with the <code>BOPLA_USER1_PASSWORD</code>, <code>BOPLA_USER2_PASSWORD</code> and
-                <code>BOPLA_ADMIN_PASSWORD</code> environment variables. Any that are unset are generated at startup
-                and printed in the lab's logs.
+                <strong>Developer (Limited Access):</strong><br>
+                Username: <code>{{ player_username }}</code><br>
+                Password: <code>{{ player_password }}</code><br><br>
+                The <code>user2</code> (Manager) and <code>admin</code> (Admin) passwords are set with the
+                <code>BOPLA_USER2_PASSWORD</code> and <code>BOPLA_ADMIN_PASSWORD</code> environment variables,
+                or generated at startup and printed in the lab's logs.
             </div>
         </div>
 

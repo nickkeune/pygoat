@@ -71,6 +71,8 @@ def load_users():
 
 
 users = load_users()
+PLAYER_USERNAME = "user1"
+PLAYER_PASSWORD = os.environ["BOPLA_USER1_PASSWORD"]
 _DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 current_user = None
@@ -99,9 +101,16 @@ def login():
             current_user = {"username": username, "role": user["role"]}
             return redirect(url_for("dashboard"))
         else:
-            return render_template("login.html", error="Invalid credentials")
+            return render_template(
+                "login.html",
+                error="Invalid credentials",
+                player_username=PLAYER_USERNAME,
+                player_password=PLAYER_PASSWORD,
+            )
 
-    return render_template("login.html")
+    return render_template(
+        "login.html", player_username=PLAYER_USERNAME, player_password=PLAYER_PASSWORD
+    )
 
 
 @app.route("/dashboard")

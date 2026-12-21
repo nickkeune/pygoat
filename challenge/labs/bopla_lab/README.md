@@ -39,7 +39,7 @@ python app.py
 - **Manager**: `user2` (password from `BOPLA_USER2_PASSWORD`)
 - **Admin**: `admin` (password from `BOPLA_ADMIN_PASSWORD`)
 
-Any password variable that is unset gets a random password at startup, printed in the application log.
+Any password variable that is unset gets a random password at startup, printed in the application log. The developer (`user1`) password is also shown on the login page so players can start the lab; the manager and admin passwords are never shown there.
 
 ## Learning Objectives
 
