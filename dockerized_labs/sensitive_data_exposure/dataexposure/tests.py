@@ -89,6 +89,7 @@ class SensitiveDataProtectionTests(TestCase):
             {"username": "carol", "password1": "Pw-carol-123!", "password2": "Pw-carol-123!"},
         )
         self.assertNotIn("messages", response.cookies)
+        self.assertNotIn("_messages", self.client.session)
 
     def test_ciphertext_from_another_key_is_rejected(self):
         foreign = Fernet(Fernet.generate_key()).encrypt(CARD.encode()).decode()

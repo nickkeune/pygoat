@@ -104,9 +104,6 @@ CRISPY_TEMPLATE_PACK = "bootstrap4"
 # Message tags for Bootstrap
 from django.contrib.messages import constants as messages
 
-# Keep flash messages (e.g. the one-time API key) server-side, not in cookies.
-MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
-
 MESSAGE_TAGS = {
     messages.DEBUG: "secondary",
     messages.INFO: "info",

@@ -92,7 +92,9 @@ def register_view(request):
                 request,
                 f"Your API key is {raw_key}. Store it now; it will not be shown again.",
             )
-            return redirect("login")
+            # Render instead of redirecting so the one-time key is consumed in
+            # this response and never persisted in message storage.
+            return render(request, "login.html", {"form": UserLoginForm()})
     else:
         form = UserRegisterForm()
 
