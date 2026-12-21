@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 from contextlib import contextmanager
 import re
+import secrets
 from django.conf import settings
 import time
 import requests
@@ -246,12 +247,34 @@ def _resolve_build_path(build_location: str) -> str:
     return build_path
 
 
+SOURCE_HASH_LABEL = "pygoat.source_hash"
+
+
+def _build_context_hash(build_path: str) -> str:
+    digest = hashlib.sha256()
+    for root, dirs, files in os.walk(build_path):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            digest.update(os.path.relpath(path, build_path).encode() + b"\0")
+            with open(path, "rb") as fh:
+                digest.update(hashlib.sha256(fh.read()).digest())
+    return digest.hexdigest()
+
+
 def _ensure_image_built(client, image: str, build_location: str):
+    """Build the lab image if it is missing or was built from older lab source."""
+    build_path = _resolve_build_path(build_location)
+    source_hash = _build_context_hash(build_path)
     try:
-        client.images.get(image)
+        if (client.images.get(image).labels or {}).get(SOURCE_HASH_LABEL) == source_hash:
+            return
     except docker.errors.ImageNotFound:
-        build_path = _resolve_build_path(build_location)
-        client.images.build(path=build_path, tag=image, rm=True, forcerm=True)
+        pass
+    client.images.build(
+        path=build_path, tag=image, rm=True, forcerm=True,
+        labels={SOURCE_HASH_LABEL: source_hash},
+    )
 
 
 def _copy_common_css(container):
@@ -447,6 +470,7 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
         network=getattr(settings, "DOCKER_NETWORK", "my_network"),
         mem_limit="512m",
         healthcheck=healthcheck,
+        environment={"FLASK_SECRET_KEY": secrets.token_hex(32)},
     )
     _copy_common_css(container)
     container.start()

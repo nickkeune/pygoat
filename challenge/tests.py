@@ -156,6 +156,18 @@ class LabContainerTests(TestCase):
         self.assertTrue(kwargs["rm"])
         self.assertTrue(kwargs["forcerm"])
 
+    def test_stale_image_is_rebuilt(self):
+        client = MagicMock()
+        client.images.get.return_value.labels = {"pygoat.source_hash": "old"}
+        _ensure_image_built(client, "xss_lab", "dockerized_labs/xss_lab")
+        new_hash = client.images.build.call_args.kwargs["labels"]["pygoat.source_hash"]
+        self.assertNotEqual(new_hash, "old")
+
+        client.reset_mock()
+        client.images.get.return_value.labels = {"pygoat.source_hash": new_hash}
+        _ensure_image_built(client, "xss_lab", "dockerized_labs/xss_lab")
+        client.images.build.assert_not_called()
+
     def test_build_refuses_outside_path(self):
         client = MagicMock()
         client.images.get.side_effect = docker.errors.ImageNotFound("x")
@@ -225,6 +237,20 @@ class LabQuotaTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         new.put_archive.assert_called_once()
         new.start.assert_called_once()
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_each_lab_container_gets_its_own_secret_key(self, get_client, _traefik):
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.containers.create.return_value.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        self.client.get("/challenge/start-lab/xss_lab/")
+        self.client.get("/challenge/start-lab/xss_lab/")
+        keys = [c.kwargs["environment"]["FLASK_SECRET_KEY"] for c in client.containers.create.call_args_list]
+        self.assertEqual(len(keys), 2)
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertGreaterEqual(len(keys[0]), 64)
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")

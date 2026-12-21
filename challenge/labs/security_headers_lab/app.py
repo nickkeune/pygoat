@@ -8,11 +8,12 @@ from flask import (
     jsonify,
     make_response,
 )
+import os
 import uuid
 from datetime import datetime
 
 app = Flask(__name__)
-app.secret_key = "security_headers_secret_key_2024"
+app.secret_key = os.environ["FLASK_SECRET_KEY"]
 
 USERS = {
     "john_doe": {

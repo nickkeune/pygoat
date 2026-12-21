@@ -6,6 +6,7 @@ services:
     environment:
       - FLASK_APP=app.py
       - FLASK_ENV=development
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:?set FLASK_SECRET_KEY, e.g. export FLASK_SECRET_KEY=$$(python3 -c "import secrets; print(secrets.token_hex(32))")}
     volumes:
       - .:/app
     restart: unless-stopped
