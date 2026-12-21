@@ -1,4 +1,34 @@
 services:
+  # Only the Docker API calls the app needs; see docker_proxy/proxy.py
+  docker-proxy:
+    image: python:3.11-slim-bookworm
+    command: python /proxy/proxy.py
+    environment:
+      - DOCKER_PROXY_ALLOWED_NETWORKS=my_network
+    volumes:
+      - ./docker_proxy/proxy.py:/proxy/proxy.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - docker_api
+
+  # Read-only Docker API for Traefik's service discovery
+  traefik-docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    environment:
+      - CONTAINERS=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - traefik_docker
+
   migration:
     build: .
     command: >
@@ -7,18 +37,24 @@ services:
              python manage.py populate_labs &&
              python manage.py populate_challenges &&
              python manage.py startuplabs"
+    user: "${PYGOAT_UID:-1000}:${PYGOAT_GID:-1000}"
     environment:
       - PREBUILD_LABS_ON_STARTUP=true
+      - DOCKER_HOST=tcp://docker-proxy:2375
     volumes:
       - .:/app
-      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - docker-proxy
     networks:
       - my_network
+      - docker_api
 
   web:
     build: .
     command: gunicorn --bind 0.0.0.0:8000 --workers 6 --worker-class gthread --threads 4 --timeout 600 pygoat.wsgi
+    user: "${PYGOAT_UID:-1000}:${PYGOAT_GID:-1000}"
     environment:
+      - DOCKER_HOST=tcp://docker-proxy:2375
       - LAB_DOMAIN=lvh.me
       - LAB_COOKIE_DOMAIN=.lvh.me
       - LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/
@@ -26,30 +62,41 @@ services:
       - "8000:8000"
     volumes:
       - .:/app
-      - /var/run/docker.sock:/var/run/docker.sock
     labels:
       - "traefik.enable=true"
     depends_on:
       migration:
         condition: service_completed_successfully
+      docker-proxy:
+        condition: service_started
     networks:
       - my_network
+      - docker_api
 
   traefik:
     image: traefik:latest
     container_name: traefik_proxy
+    # Same as traefik.yml, but discovering containers through traefik-docker-proxy
     command:
-      - "--configfile=/traefik.yml"
+      - "--api.insecure=true"
+      - "--providers.docker.endpoint=tcp://traefik-docker-proxy:2375"
+      - "--providers.docker.network=my_network"
+      - "--providers.docker.exposedByDefault=false"
+      - "--log.level=info"
     ports:
       - "80:80"
       - "8080:8080"
-    volumes:
-      - ./traefik.yml:/traefik.yml
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - traefik-docker-proxy
     networks:
       - my_network
+      - traefik_docker
 
 networks:
   my_network:
     name: my_network
     driver: bridge
+  docker_api:
+    internal: true
+  traefik_docker:
+    internal: true
