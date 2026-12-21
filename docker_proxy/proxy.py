@@ -82,35 +82,64 @@ def check_network(name):
         raise Denied(403, f"network not allowed: {name}")
 
 
+def _reject_duplicate_keys(pairs):
+    # Docker matches JSON keys case-insensitively and merges repeated objects,
+    # so "hostconfig" or a second "HostConfig" must not slip past the checks.
+    seen = set()
+    for key, _ in pairs:
+        if key.lower() in seen:
+            raise Denied(400, f"duplicate key: {key}")
+        seen.add(key.lower())
+    return dict(pairs)
+
+
+def _canonicalize(obj, names):
+    """Rename case variants of known keys in obj to their canonical spelling."""
+    canonical = {name.lower(): name for name in names}
+    for key in list(obj):
+        name = canonical.get(key.lower())
+        if name and key != name:
+            obj[name] = obj.pop(key)
+    return obj
+
+
+def _object(value, what):
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Denied(400, f"invalid {what}")
+    return value
+
+
 def validate_create(body):
     """Validate a POST /containers/create body and return it with the managed label added."""
     try:
-        spec = json.loads(body or b"{}")
+        spec = json.loads(body or b"{}", object_pairs_hook=_reject_duplicate_keys)
     except ValueError:
         raise Denied(400, "invalid JSON body")
-    if not isinstance(spec, dict):
-        raise Denied(400, "invalid JSON body")
+    spec = _canonicalize(_object(spec, "JSON body"), ("Image", "Labels", "HostConfig", "NetworkingConfig"))
     check_image(spec.get("Image"))
 
-    host_config = spec.get("HostConfig") or {}
-    if not isinstance(host_config, dict):
-        raise Denied(400, "invalid HostConfig")
-    for key, value in host_config.items():
-        if key not in ALLOWED_HOST_CONFIG and not _is_empty(value):
+    host_config = _object(spec.get("HostConfig"), "HostConfig")
+    allowed = {name.lower(): name for name in ALLOWED_HOST_CONFIG}
+    for key, value in list(host_config.items()):
+        if key.lower() not in allowed and not _is_empty(value):
             raise Denied(403, f"HostConfig.{key} not allowed")
+    _canonicalize(host_config, ALLOWED_HOST_CONFIG)
     network_mode = host_config.get("NetworkMode")
     if network_mode not in (None, "", "default", "bridge"):
         check_network(network_mode)
-    for bindings in (host_config.get("PortBindings") or {}).values():
+    for bindings in _object(host_config.get("PortBindings"), "PortBindings").values():
         for binding in bindings or []:
-            if (binding or {}).get("HostPort"):
+            binding = _canonicalize(_object(binding, "PortBindings"), ("HostIp", "HostPort"))
+            if binding.get("HostPort"):
                 raise Denied(403, "fixed host ports not allowed")
 
-    endpoints = (spec.get("NetworkingConfig") or {}).get("EndpointsConfig") or {}
-    for name in endpoints:
+    networking = _canonicalize(_object(spec.get("NetworkingConfig"), "NetworkingConfig"), ("EndpointsConfig",))
+    for name in _object(networking.get("EndpointsConfig"), "EndpointsConfig"):
         check_network(name)
 
-    labels = spec.get("Labels") or {}
+    labels = _object(spec.get("Labels"), "Labels")
     labels[MANAGED_LABEL] = "true"
     spec["Labels"] = labels
     return json.dumps(spec).encode()
@@ -133,13 +162,36 @@ def managed_list_query(query):
     return urlencode(params, doseq=True)
 
 
+def _image_labels(ref):
+    """Labels of a local image, or None if it doesn't exist."""
+    conn, resp = _upstream("GET", f"/images/{quote(ref, safe='')}/json")
+    try:
+        if resp.status != 200:
+            return None
+        return (json.loads(resp.read()).get("Config") or {}).get("Labels") or {}
+    finally:
+        conn.close()
+
+
 def check_build_query(query):
+    """Validate POST /build options and return the query with the managed label added."""
     params = parse_qs(query, keep_blank_values=True)
     for key in params:
         if key not in ALLOWED_BUILD_PARAMS:
             raise Denied(403, f"build option not allowed: {key}")
     for tag in params.get("t", []):
         check_image(tag)
+        # Don't let a lab build overwrite images such as the app's or Traefik's
+        labels = _image_labels(tag)
+        if labels is not None and labels.get(MANAGED_LABEL) != "true":
+            raise Denied(403, f"image {tag} already exists and was not built as a lab")
+    try:
+        labels = json.loads(params.get("labels", ["{}"])[0] or "{}")
+    except ValueError:
+        raise Denied(400, "invalid labels")
+    labels[MANAGED_LABEL] = "true"
+    params["labels"] = [json.dumps(labels)]
+    return urlencode(params, doseq=True)
 
 
 def check_pull_query(query):
@@ -177,8 +229,7 @@ def authorize(method, path, query, body):
     if path == "/containers/create" and method == "POST":
         return query, validate_create(body)
     if path == "/build" and method == "POST":
-        check_build_query(query)
-        return query, body
+        return check_build_query(query), body
     if path == "/images/create" and method == "POST":
         check_pull_query(query)
         return query, body

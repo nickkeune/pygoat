@@ -56,6 +56,21 @@ class CreateContainerPolicyTests(unittest.TestCase):
     def test_empty_host_config_values_allowed(self):
         self.authorize_create(create_body(HostConfig={"Privileged": False, "Binds": None}))
 
+    def test_case_variant_and_duplicate_keys_rejected(self):
+        for body in (
+            b'{"Image": "xss_lab", "hostconfig": {"Privileged": true}}',
+            b'{"Image": "xss_lab", "HostConfig": {"privileged": true}}',
+            b'{"Image": "xss_lab", "HostConfig": {"binds": ["/:/host"]}}',
+            b'{"Image": "xss_lab", "HostConfig": {"networkmode": "host"}}',
+            b'{"Image": "xss_lab", "HostConfig": {"PortBindings": {"80/tcp": [{"hostport": "22"}]}}}',
+            b'{"Image": "xss_lab", "networkingconfig": {"endpointsconfig": {"docker_api": {}}}}',
+            b'{"image": "alpine", "Image": "xss_lab"}',
+            b'{"Image": "xss_lab", "HostConfig": {"Memory": 1}, "HostConfig": {"Privileged": true}}',
+            b'{"Image": "xss_lab", "HostConfig": {"Memory": 1}, "hostConfig": {"Privileged": true}}',
+        ):
+            with self.subTest(body=body), self.assertRaises(proxy.Denied):
+                self.authorize_create(body)
+
     def test_image_outside_allowlist_rejected(self):
         for image in ("alpine:3.20", "evil/image", "xss_lab@sha256:abc"):
             with self.subTest(image=image), self.assertRaises(proxy.Denied):
@@ -106,8 +121,11 @@ class RoutePolicyTests(unittest.TestCase):
             proxy.authorize("DELETE", "/v1.43/containers/lab-a-xss_lab", "force=True", None)
             proxy.authorize("PUT", "/v1.43/containers/lab-a-xss_lab/archive", "path=/app", b"tar")
 
-    def test_build_and_pull_limited_to_lab_images(self):
-        proxy.authorize("POST", "/v1.43/build", "t=xss_lab&q=False&rm=True&forcerm=True", b"tar")
+    @mock.patch.object(proxy, "_image_labels", return_value=None)
+    def test_build_and_pull_limited_to_lab_images(self, _):
+        query, _ = proxy.authorize("POST", "/v1.43/build", "t=xss_lab&q=False&rm=True&forcerm=True", b"tar")
+        labels = json.loads(proxy.parse_qs(query)["labels"][0])
+        self.assertEqual(labels[proxy.MANAGED_LABEL], "true")
         proxy.authorize("POST", "/v1.43/images/create", "fromImage=rupak2001/do-it-fast&tag=latest", None)
         for path, query in (
             ("/build", "t=xss_lab&networkmode=host"),
@@ -116,3 +134,11 @@ class RoutePolicyTests(unittest.TestCase):
         ):
             with self.subTest(query=query), self.assertRaises(proxy.Denied):
                 proxy.authorize("POST", path, query, None)
+
+    def test_build_cannot_overwrite_unmanaged_image(self):
+        with mock.patch.object(proxy, "_image_labels", return_value={}):
+            for tag in ("pygoat-web", "traefik:latest"):
+                with self.subTest(tag=tag), self.assertRaises(proxy.Denied):
+                    proxy.authorize("POST", "/build", f"t={tag}", b"tar")
+        with mock.patch.object(proxy, "_image_labels", return_value={proxy.MANAGED_LABEL: "true"}):
+            proxy.authorize("POST", "/build", "t=xss_lab", b"tar")
