@@ -1,19 +1,27 @@
-import re
-
 from django.db import migrations, models
 
 import dataexposure.models
 
-SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
-
 
 def protect_existing_rows(apps, schema_editor):
+    # Raw SQL: rows still hold plaintext, which the encrypted field cannot load.
     UserData = apps.get_model("dataexposure", "UserData")
-    for row in UserData.objects.all():
-        # Legacy plaintext values load as-is and are encrypted by the field on save.
-        if not SHA256_HEX.match(row.api_key or ""):
-            row.api_key = dataexposure.models.hash_api_key(row.api_key or "")
-        row.save(update_fields=["credit_card", "ssn", "api_key"])
+    quote = schema_editor.connection.ops.quote_name
+    table = quote(UserData._meta.db_table)
+    with schema_editor.connection.cursor() as cursor:
+        cursor.execute(f"SELECT id, credit_card, ssn, api_key FROM {table}")
+        rows = cursor.fetchall()
+        for row_id, credit_card, ssn, api_key in rows:
+            cursor.execute(
+                f"UPDATE {table} SET credit_card = %s, ssn = %s, api_key = %s "
+                "WHERE id = %s",
+                [
+                    dataexposure.models.encrypt_value(credit_card or ""),
+                    dataexposure.models.encrypt_value(ssn or ""),
+                    dataexposure.models.hash_api_key(api_key or ""),
+                    row_id,
+                ],
+            )
 
 
 class Migration(migrations.Migration):
@@ -38,5 +46,7 @@ class Migration(migrations.Migration):
             name="api_key",
             field=models.CharField(max_length=64),
         ),
-        migrations.RunPython(protect_existing_rows, migrations.RunPython.noop),
+        # No reverse: hashed API keys cannot be restored, so rolling back
+        # requires a pre-migration database backup.
+        migrations.RunPython(protect_existing_rows),
     ]

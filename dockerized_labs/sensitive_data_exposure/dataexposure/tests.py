@@ -1,9 +1,18 @@
+import os
+import tempfile
+
+from cryptography.fernet import Fernet, InvalidToken
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import UserData, hash_api_key
+from .models import (
+    UserData,
+    _load_or_create_key_file,
+    decrypt_value,
+    hash_api_key,
+)
 from .views import create_user_data
 
 CARD = "4111111111111111"
@@ -73,3 +82,25 @@ class SensitiveDataProtectionTests(TestCase):
         self.assertEqual(len(shown), 1)
         raw_key = shown[0].split("Your API key is ")[1].split(".")[0]
         self.assertTrue(bob_data.check_api_key(raw_key))
+
+    def test_registration_key_is_not_stored_in_cookies(self):
+        response = self.client.post(
+            reverse("register"),
+            {"username": "carol", "password1": "Pw-carol-123!", "password2": "Pw-carol-123!"},
+        )
+        self.assertNotIn("messages", response.cookies)
+
+    def test_ciphertext_from_another_key_is_rejected(self):
+        foreign = Fernet(Fernet.generate_key()).encrypt(CARD.encode()).decode()
+        with self.assertRaises(InvalidToken):
+            decrypt_value(foreign)
+
+
+class KeyFileTests(TestCase):
+    def test_key_file_is_generated_once_with_private_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "field.key")
+            key = _load_or_create_key_file(path)
+            Fernet(key)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            self.assertEqual(_load_or_create_key_file(path), key)

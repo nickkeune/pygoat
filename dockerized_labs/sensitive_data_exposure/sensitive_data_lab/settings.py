@@ -7,9 +7,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = "django-insecure-key-for-demonstration-only"
 
-# Key for encrypting sensitive fields at rest (a Fernet key); derived from
-# SECRET_KEY when unset.
+# Fernet key for encrypting sensitive fields at rest. When unset, a random key
+# is generated on first use and kept in FIELD_ENCRYPTION_KEY_FILE.
 FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY")
+FIELD_ENCRYPTION_KEY_FILE = os.environ.get(
+    "FIELD_ENCRYPTION_KEY_FILE", str(BASE_DIR / "field_encryption.key")
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -100,6 +103,9 @@ CRISPY_TEMPLATE_PACK = "bootstrap4"
 
 # Message tags for Bootstrap
 from django.contrib.messages import constants as messages
+
+# Keep flash messages (e.g. the one-time API key) server-side, not in cookies.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 MESSAGE_TAGS = {
     messages.DEBUG: "secondary",

@@ -1,18 +1,34 @@
-import base64
+import functools
 import hashlib
 import hmac
+import os
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
 
 
+def _load_or_create_key_file(path):
+    try:
+        with open(path, "rb") as key_file:
+            return key_file.read().strip()
+    except FileNotFoundError:
+        key = Fernet.generate_key()
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return _load_or_create_key_file(path)
+        with os.fdopen(fd, "wb") as key_file:
+            key_file.write(key)
+        return key
+
+
+@functools.lru_cache(maxsize=None)
 def _fernet():
-    key = getattr(settings, "FIELD_ENCRYPTION_KEY", None)
-    if not key:
-        digest = hashlib.sha256(settings.SECRET_KEY.encode()).digest()
-        key = base64.urlsafe_b64encode(digest)
+    key = settings.FIELD_ENCRYPTION_KEY or _load_or_create_key_file(
+        settings.FIELD_ENCRYPTION_KEY_FILE
+    )
     return Fernet(key)
 
 
@@ -21,10 +37,7 @@ def encrypt_value(value):
 
 
 def decrypt_value(value):
-    try:
-        return _fernet().decrypt(value.encode()).decode()
-    except InvalidToken:
-        return value
+    return _fernet().decrypt(value.encode()).decode()
 
 
 def hash_api_key(raw_key):
