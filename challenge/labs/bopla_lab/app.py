@@ -11,9 +11,11 @@ from flask import (
 )
 import os
 import json
+import secrets
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("BOPLA_LAB_SECRET_KEY") or os.urandom(24)
+app.config["SESSION_COOKIE_NAME"] = "bopla_lab_session"
 
 projects_data = {
     1: {
@@ -61,9 +63,13 @@ users = {
 }
 
 
+active_sessions = {}
+
+
 def get_current_user():
     username = session.get("username")
-    if username not in users:
+    session_id = session.get("session_id")
+    if username not in users or active_sessions.get(session_id) != username:
         return None
     return {"username": username, "role": users[username]["role"]}
 
@@ -100,7 +106,11 @@ def login():
         password = request.form.get("password")
 
         if username in users and users[username]["password"] == password:
+            active_sessions.pop(session.get("session_id"), None)
             session.clear()
+            session_id = secrets.token_urlsafe(32)
+            active_sessions[session_id] = username
+            session["session_id"] = session_id
             session["username"] = username
             return redirect(url_for("dashboard"))
         else:
@@ -159,6 +169,7 @@ def get_project_safe(project_id):
 
 @app.route("/logout")
 def logout():
+    active_sessions.pop(session.get("session_id"), None)
     session.clear()
     return redirect(url_for("index"))
 
