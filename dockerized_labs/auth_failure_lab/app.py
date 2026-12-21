@@ -82,7 +82,7 @@ def get_lab3_session(session_id):
     if not session:
         return None
     if session.created_at + LAB3_SESSION_LIFETIME <= datetime.now():
-        db.session.delete(session)
+        Session.query.filter_by(session_id=session_id).delete()
         db.session.commit()
         return None
     return session
