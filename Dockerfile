@@ -39,6 +39,11 @@ RUN pip install --no-cache-dir /wheels/* \
 
 COPY . /app/
 
+RUN useradd --uid 1000 --create-home pygoat \
+    && chown -R pygoat:pygoat /app
+
+USER pygoat
+
 EXPOSE 8000
 
 # HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

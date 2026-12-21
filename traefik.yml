@@ -3,6 +3,8 @@ api:
 
 providers:
   docker:
+    endpoint: "tcp://traefik-docker-proxy:2375"
+    network: my_network
     exposedByDefault: false
 log:
   level: info
