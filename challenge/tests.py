@@ -349,3 +349,45 @@ class LabOwnershipTests(TestCase):
         self.client.force_login(self.alice)
         self.assertEqual(self.client.get("/challenge/start-lab/xss_lab/").status_code, 409)
         client.containers.create.assert_not_called()
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_running_lab_reattaches_recreated_traefik(self, get_client, _traefik):
+        client = self._client(get_client)
+        network = MagicMock()
+        client.networks.get.side_effect = None
+        client.networks.get.return_value = network
+        self.alice_lab.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        self.client.force_login(self.alice)
+        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        self.assertEqual(resp.json()["status"], "ready", resp.content)
+        network.connect.assert_called_once()
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_native_traefik_without_container_still_starts_lab(self, get_client, _traefik):
+        client = self._client(get_client)
+        by_name = {c.name: c for c in self.containers}
+        client.containers.get.side_effect = _containers_get(by_name)
+        self.client.force_login(self.lookalike)
+        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        client.containers.create.assert_called_once()
+        client.networks.create.return_value.connect.assert_not_called()
+
+    @patch("challenge.views.make_lab_access_token", return_value="tok")
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_access_token_is_issued_after_lab_is_healthy(self, get_client, _traefik, make_token):
+        client = self._client(get_client)
+        new = client.containers.create.return_value
+
+        def health(*args, **kwargs):
+            make_token.assert_not_called()
+
+        self.client.force_login(self.lookalike)
+        with patch("challenge.views.wait_for_health", side_effect=health) as wait:
+            resp = self.client.get("/challenge/start-lab/xss_lab/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        wait.assert_called_once_with(new, remove_on_failure=True)
+        make_token.assert_called_once()

@@ -388,7 +388,8 @@ def _ensure_user_lab_network(client, user_id):
     try:
         traefik = client.containers.get(traefik_name)
     except docker.errors.NotFound:
-        raise RuntimeError(f"Traefik container '{traefik_name}' not found")
+        # Traefik running natively on the host reaches bridge IPs directly
+        return name
     try:
         network.connect(traefik)
     except docker.errors.APIError as e:
@@ -470,10 +471,6 @@ def start_lab(request, lab_image_name):
     container_name = _get_container_name(request.user, lab_image_name)
     domain = getattr(settings, 'LAB_DOMAIN', 'localhost')
     lab_host = f"{container_name}.{domain}"
-    lab_url = f"http://{lab_host}"
-    if getattr(settings, "LAB_FORWARD_AUTH_URL", ""):
-        token = make_lab_access_token(user_id, lab_host)
-        lab_url += "/?" + urlencode({LAB_ACCESS_TOKEN_PARAM: token})
 
     per_user_limit = getattr(settings, 'LABS_PER_USER_LIMIT', 3)
     not_owned = JsonResponse({'status': 'error', 'message': 'Lab container belongs to another user'}, status=409)
@@ -510,8 +507,9 @@ def start_lab(request, lab_image_name):
                 if len(running_others) >= per_user_limit:
                     return JsonResponse({'status': 'error', 'message': f'Per-user lab limit reached ({per_user_limit})'}, status=429)
 
+            # Also re-attaches a recreated Traefik to existing labs' network
+            network = _ensure_user_lab_network(client, user_id)
             if container is None:
-                network = _ensure_user_lab_network(client, user_id)
                 container = _create_lab_container(
                     client, safe_image, container_name, domain, lab_port, user_id, network
                 )
@@ -521,6 +519,11 @@ def start_lab(request, lab_image_name):
 
         container.reload()
         wait_for_health(container, remove_on_failure=created)
+        # Issued after provisioning so slow builds don't expire the token
+        lab_url = f"http://{lab_host}"
+        if getattr(settings, "LAB_FORWARD_AUTH_URL", ""):
+            token = make_lab_access_token(user_id, lab_host)
+            lab_url += "/?" + urlencode({LAB_ACCESS_TOKEN_PARAM: token})
         return JsonResponse({'status': 'created' if created else 'ready', 'url': lab_url})
 
     except Exception as e:
