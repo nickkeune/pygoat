@@ -139,7 +139,8 @@ lab2_dummy_hash = PasswordHasher().hash(uuid.uuid4().hex)
 
 
 def _lab2_throttle_key(username):
-    return (request.remote_addr or "", username)
+    username_digest = hashlib.sha256(username.encode()).hexdigest()
+    return (request.remote_addr or "", username_digest)
 
 
 def _lab2_prune_failures(now):
