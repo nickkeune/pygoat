@@ -30,6 +30,7 @@ MAX_FAILED_LOGINS_PER_IP = 20
 
 _failed_logins = defaultdict(deque)
 _failed_logins_lock = threading.Lock()
+_last_sweep = 0.0
 
 
 def _seed_password(env_var, username):
@@ -41,6 +42,7 @@ def _seed_password(env_var, username):
             )
         return password
     password = secrets.token_urlsafe(16)
+    os.environ[env_var] = password
     print(
         f"[broken_auth_lab] Generated password for '{username}': {password} "
         f"(set {env_var} to choose one)",
@@ -74,22 +76,38 @@ def _prune(attempts, now):
         attempts.popleft()
 
 
+def _recent_failures(key, now):
+    attempts = _failed_logins.get(key)
+    if attempts is None:
+        return 0
+    _prune(attempts, now)
+    if not attempts:
+        del _failed_logins[key]
+    return len(attempts)
+
+
+def _sweep_expired(now):
+    global _last_sweep
+    if now - _last_sweep < 60:
+        return
+    _last_sweep = now
+    for key in list(_failed_logins):
+        _recent_failures(key, now)
+
+
 def _login_rate_limited(ip_key, account_key):
     now = time.monotonic()
     with _failed_logins_lock:
-        ip_attempts = _failed_logins[ip_key]
-        account_attempts = _failed_logins[account_key]
-        _prune(ip_attempts, now)
-        _prune(account_attempts, now)
         return (
-            len(ip_attempts) >= MAX_FAILED_LOGINS_PER_IP
-            or len(account_attempts) >= MAX_FAILED_LOGINS_PER_ACCOUNT
+            _recent_failures(ip_key, now) >= MAX_FAILED_LOGINS_PER_IP
+            or _recent_failures(account_key, now) >= MAX_FAILED_LOGINS_PER_ACCOUNT
         )
 
 
 def _record_failed_login(ip_key, account_key):
     now = time.monotonic()
     with _failed_logins_lock:
+        _sweep_expired(now)
         _failed_logins[ip_key].append(now)
         _failed_logins[account_key].append(now)
 
@@ -131,7 +149,7 @@ def login():
     account_key = f"user:{username}"
     if _login_rate_limited(ip_key, account_key):
         flash("Too many failed login attempts. Please try again later.")
-        return redirect(url_for("lab")), 429
+        return render_template("lab.html"), 429
 
     if _verify_credentials(username, password):
         _clear_failed_logins(account_key)
