@@ -215,6 +215,9 @@ def lab3():
         password_hash = hashlib.sha256(password.encode()).hexdigest()
 
         if username in USERS and USERS[username]["password"] == password_hash:
+            Session.query.filter(
+                Session.created_at <= datetime.now() - LAB3_SESSION_LIFETIME
+            ).delete()
             session_id = secrets.token_urlsafe(24)
             db.session.add(Session(session_id=session_id, user=username))
             db.session.commit()
