@@ -47,13 +47,14 @@ class Session(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.now)
 
 
-# Lab 1: OTP login. Pending logins are kept server side, keyed by a random
-# login id stored in the signed Flask session.
+# Lab 1: OTP login. One challenge per email is kept server side; the signed
+# Flask session only holds the email and a random login id for it.
 OTP_DIGITS = 6
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 5
-pending_otp_logins = {}
-pending_otp_lock = threading.Lock()
+OTP_MAX_PENDING = 10000
+otp_challenges = {}
+otp_lock = threading.Lock()
 
 # Lab 2: Default admin credentials - same as in the original lab
 ADMIN_USERNAME = "admin_pygoat@pygoat.com"
@@ -115,29 +116,43 @@ def deliver_otp(email, otp):
     app.logger.info("One-time code issued for %s", email)
 
 
-def _purge_expired_otp_logins(now):
-    for login_id in [k for k, v in pending_otp_logins.items() if v["expires_at"] <= now]:
-        del pending_otp_logins[login_id]
+def _purge_expired_otp_challenges(now):
+    for email in [k for k, v in otp_challenges.items() if v["expires_at"] <= now]:
+        del otp_challenges[email]
 
 
 @app.route("/lab1", methods=["GET", "POST"])
 def lab1():
     if request.method == "POST":
-        email = (request.form.get("email") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
         if email:
-            otp = generate_otp()
-            login_id = secrets.token_urlsafe(32)
             now = time.time()
-            with pending_otp_lock:
-                _purge_expired_otp_logins(now)
-                pending_otp_logins.pop(session.pop("otp_login_id", None), None)
-                pending_otp_logins[login_id] = {
-                    "email": email,
+            with otp_lock:
+                challenge = otp_challenges.get(email)
+                if challenge and challenge["expires_at"] <= now:
+                    del otp_challenges[email]
+                    challenge = None
+                # Failed attempts carry over to a reissued code, so requesting
+                # a new code does not grant more guesses.
+                if challenge and challenge["attempts"] >= OTP_MAX_ATTEMPTS:
+                    return render_template(
+                        "lab1.html", error="Too many failed attempts. Please try again later."
+                    )
+                if challenge is None and len(otp_challenges) >= OTP_MAX_PENDING:
+                    _purge_expired_otp_challenges(now)
+                    if len(otp_challenges) >= OTP_MAX_PENDING:
+                        return render_template(
+                            "lab1.html", error="Too many pending logins. Please try again later."
+                        )
+                otp = generate_otp()
+                login_id = secrets.token_urlsafe(32)
+                otp_challenges[email] = {
+                    "login_id": login_id,
                     "otp": otp,
                     "expires_at": now + OTP_TTL_SECONDS,
-                    "attempts": 0,
+                    "attempts": challenge["attempts"] if challenge else 0,
                 }
-            session["otp_login_id"] = login_id
+            session["otp_login"] = {"email": email, "login_id": login_id}
             deliver_otp(email, otp)
             return render_template("lab1.html", otp_form=True)
     return render_template("lab1.html")
@@ -146,31 +161,49 @@ def lab1():
 @app.route("/lab1/verify", methods=["POST"])
 def verify_otp():
     otp = (request.form.get("otp") or "").strip()
-    login_id = session.get("otp_login_id")
-    if not login_id:
+    pending_login = session.get("otp_login")
+    if not isinstance(pending_login, dict):
+        return render_template("lab1.html", error="Please request a new code.")
+    email = pending_login.get("email")
+    login_id = pending_login.get("login_id")
+    if not isinstance(email, str) or not isinstance(login_id, str):
+        session.pop("otp_login", None)
         return render_template("lab1.html", error="Please request a new code.")
 
-    with pending_otp_lock:
-        pending = pending_otp_logins.get(login_id)
-        if pending is None or pending["expires_at"] <= time.time():
-            pending_otp_logins.pop(login_id, None)
-            session.pop("otp_login_id", None)
+    now = time.time()
+    with otp_lock:
+        challenge = otp_challenges.get(email)
+        if (
+            challenge is None
+            or challenge["expires_at"] <= now
+            or not hmac.compare_digest(login_id.encode(), challenge["login_id"].encode())
+        ):
+            if challenge is not None and challenge["expires_at"] <= now:
+                del otp_challenges[email]
+            session.pop("otp_login", None)
             return render_template("lab1.html", error="Code expired. Please request a new code.")
+
+        if challenge["attempts"] >= OTP_MAX_ATTEMPTS:
+            session.pop("otp_login", None)
+            return render_template(
+                "lab1.html", error="Too many failed attempts. Please try again later."
+            )
 
         if not otp or not otp.isdigit() or len(otp) != OTP_DIGITS:
             return render_template("lab1.html", otp_form=True, error="Invalid OTP")
 
-        pending["attempts"] += 1
-        if hmac.compare_digest(otp.encode(), pending["otp"].encode()):
-            del pending_otp_logins[login_id]
-            session.pop("otp_login_id", None)
-            return render_template("lab1.html", email=pending["email"])
+        challenge["attempts"] += 1
+        if hmac.compare_digest(otp.encode(), challenge["otp"].encode()):
+            del otp_challenges[email]
+            session.pop("otp_login", None)
+            return render_template("lab1.html", email=email)
 
-        if pending["attempts"] >= OTP_MAX_ATTEMPTS:
-            del pending_otp_logins[login_id]
-            session.pop("otp_login_id", None)
+        if challenge["attempts"] >= OTP_MAX_ATTEMPTS:
+            # Keep the locked challenge so the email stays locked for a full TTL.
+            challenge["expires_at"] = now + OTP_TTL_SECONDS
+            session.pop("otp_login", None)
             return render_template(
-                "lab1.html", error="Too many failed attempts. Please request a new code."
+                "lab1.html", error="Too many failed attempts. Please try again later."
             )
 
     return render_template("lab1.html", otp_form=True, error="Invalid OTP")

@@ -6,8 +6,9 @@ This lab demonstrates OWASP Top 10 vulnerability Identification and Authenticati
 
 1. Lab 1 - OTP Login:
    - 6-digit codes generated with `secrets`, delivered out of band (never shown on the page)
-   - Pending login kept server side and referenced from the signed Flask session
-   - Codes expire after 5 minutes, are single use, and are locked after 5 failed attempts
+   - One challenge per email kept server side and referenced from the signed Flask session
+   - Codes expire after 5 minutes and are single use
+   - After 5 failed attempts the email is locked for 5 minutes; requesting a new code does not reset the count
    - Missing or empty codes are rejected; codes are compared with `hmac.compare_digest`
    - Set the `SECRET_KEY` environment variable to keep sessions valid across restarts
 

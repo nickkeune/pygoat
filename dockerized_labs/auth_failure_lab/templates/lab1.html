@@ -46,14 +46,17 @@
 @app.route('/lab1', methods=['GET', 'POST'])
 def lab1():
     if request.method == 'POST':
-        email = (request.form.get('email') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
         if email:
+            challenge = otp_challenges.get(email)
+            if challenge and challenge['attempts'] &gt;= 5 and challenge['expires_at'] &gt; time.time():
+                return render_template('lab1.html', error='Too many failed attempts.')
             otp = f"{secrets.randbelow(10 ** 6):06d}"
             login_id = secrets.token_urlsafe(32)
-            pending_otp_logins.pop(session.pop('otp_login_id', None), None)
-            pending_otp_logins[login_id] = {'email': email, 'otp': otp,
-                                            'expires_at': time.time() + 300, 'attempts': 0}
-            session['otp_login_id'] = login_id
+            otp_challenges[email] = {'login_id': login_id, 'otp': otp,
+                                     'expires_at': time.time() + 300,
+                                     'attempts': challenge['attempts'] if challenge else 0}
+            session['otp_login'] = {'email': email, 'login_id': login_id}
             deliver_otp(email, otp)  # sent out of band, never shown on the page
             return render_template('lab1.html', otp_form=True)
     return render_template('lab1.html')
@@ -61,18 +64,18 @@ def lab1():
 @app.route('/lab1/verify', methods=['POST'])
 def verify_otp():
     otp = (request.form.get('otp') or '').strip()
-    pending = pending_otp_logins.get(session.get('otp_login_id'))
-    if pending is None or pending['expires_at'] &lt;= time.time():
+    pending_login = session.get('otp_login') or {}
+    challenge = otp_challenges.get(pending_login.get('email'))
+    if (challenge is None or challenge['expires_at'] &lt;= time.time()
+            or challenge['login_id'] != pending_login.get('login_id')
+            or challenge['attempts'] &gt;= 5):
         return render_template('lab1.html', error='Please request a new code.')
     if not otp:
         return render_template('lab1.html', otp_form=True, error='Invalid OTP')
-    pending['attempts'] += 1
-    if hmac.compare_digest(otp.encode(), pending['otp'].encode()):
-        del pending_otp_logins[session.pop('otp_login_id')]
-        return render_template('lab1.html', email=pending['email'])
-    if pending['attempts'] &gt;= 5:
-        del pending_otp_logins[session.pop('otp_login_id')]
-        return render_template('lab1.html', error='Too many failed attempts.')
+    challenge['attempts'] += 1
+    if hmac.compare_digest(otp.encode(), challenge['otp'].encode()):
+        del otp_challenges[session.pop('otp_login')['email']]
+        return render_template('lab1.html', email=pending_login['email'])
     return render_template('lab1.html', otp_form=True, error='Invalid OTP')</pre>
 </div>
 
