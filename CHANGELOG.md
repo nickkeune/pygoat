@@ -7,7 +7,7 @@ Released 2026-10-21. This is the first stable release of PyGoat v3. The v2 codeb
 - All labs have been isolated as microservices using Docker.
 - The labs implemented within Django were restructured into standalone Flask-based microservices. The in-app OWASP 2017 and 2021 labs were removed (#418, #426, #461).
 - Integration is managed through a Django gateway orchestrated with Docker Compose.
-- **Dynamic lab containers:** each user gets their own container per lab, started and stopped on demand, routed by Traefik at `lab-<user>-<lab>.<LAB_DOMAIN>` (#339). Containers are health-checked before use, and each user can run up to 3 labs at a time.
+- **Dynamic lab containers:** each user gets their own container per lab, started and stopped on demand, routed by Traefik at `lab-u<user id>-<lab>.<LAB_DOMAIN>` (#339). Containers are health-checked before use, and each user can run up to 3 labs at a time.
 - **Per-user lab isolation:** Traefik ForwardAuth checks with Django that the logged-in user owns the lab before forwarding any request (#408).
 - **Labs live in the database:** lab definitions and the sidebar menu are stored in the `Lab` and `LabCategoryMapping` models instead of a JSON file. Staff can add custom labs from the UI (#535).
 - **Centralized UI:** the shared `common_lab.css` and layout components replace each lab's own copies (#539).
@@ -98,9 +98,9 @@ Released 2026-10-21. This is the first stable release of PyGoat v3. The v2 codeb
 
 ## Upgrade Notes
 
-- v3 is meant to be run with Docker Compose (`docker compose up`). Open the app at <http://lvh.me:8000> so the login cookie is shared with lab subdomains.
+- v3 is meant to be run with Docker Compose (`docker compose up`). Open the app at <http://lvh.me:8000> so lab links resolve to `*.lvh.me`.
 - For a manual setup, run `python manage.py migrate`, then `seed_scoring`, `populate_labs` and `populate_challenges`.
-- New settings, read from environment variables: `LAB_DOMAIN`, `LAB_COOKIE_DOMAIN` and `LAB_FORWARD_AUTH_URL`. `docker-compose.yml` sets them.
+- New settings, read from environment variables: `LAB_DOMAIN` and `LAB_FORWARD_AUTH_URL`. `docker-compose.yml` sets them.
 - Managing custom labs now requires a staff account.
 
 ## Known Issues

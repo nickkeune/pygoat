@@ -51,7 +51,6 @@ def lab1():
             "lab1.html", company=data["company"], ceo=data["ceo"], about=data["about"]
         )
     else:
-        # Vulnerable: Reflects unescaped user input
         return render_template("lab1.html", query=q)
 
 

@@ -29,7 +29,7 @@ Every lab runs in its own Docker container, so PyGoat needs
 
 This starts PyGoat, Traefik and everything the labs need.
 
-1. Install [Docker](https://www.docker.com) with the Compose plugin. Ports `8000`, `80` (Traefik, serves the labs) and `8080` (Traefik dashboard) must be free.
+1. Install [Docker](https://www.docker.com) with the Compose plugin. Ports `8000` and `80` (Traefik, serves the labs) must be free.
 2. Clone the repository and start the stack:
    ```bash
    git clone https://github.com/adeyosemanputra/pygoat.git
@@ -38,7 +38,7 @@ This starts PyGoat, Traefik and everything the labs need.
    ```
    (Older Docker installs use `docker-compose up -d`.)
 3. The first run builds every lab image before the web app starts, which can take 10 minutes or more. Follow the progress with `docker compose logs -f migration`. Later runs reuse the images and start quickly.
-4. Open the app at <http://lvh.me:8000> (not `localhost`). Labs are served at `lab-<username>-<lab>.lvh.me` and are only accessible to the user who started them, which requires the login cookie to be shared across `*.lvh.me`.
+4. Open the app at <http://lvh.me:8000> (not `localhost`). Labs are served at `lab-u<user id>-<lab>.lvh.me` and are only accessible to the user who started them: opening a lab from PyGoat signs you in to that one lab host. The PyGoat login cookie is never sent to lab subdomains.
 5. Stop everything with `docker compose down`.
 
 > The `pygoat/pygoat` image on Docker Hub is the old v2 release and does not include the v3 labs. Use Docker Compose instead.

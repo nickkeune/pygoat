@@ -1,8 +1,13 @@
+from unittest.mock import MagicMock, patch
+from urllib.parse import urlencode
+
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 
 from challenge.models import Lab
+from challenge.views import LAB_OWNER_LABEL, make_lab_access_token, make_lab_auth_cookie
 
 
 @override_settings(LAB_DOMAIN="lvh.me")
@@ -13,48 +18,105 @@ class TraefikAuthVerifyTests(TestCase):
         Lab.objects.create(name="xss_lab", build_location="x", port=5000, is_custom=False)
         Lab.objects.create(name="sql_injection_lab", build_location="x", port=5001, is_custom=False)
         self.alice = User.objects.create_user("alice", password="pw")
-        self.alice_bob = User.objects.create_user("alice-bob", password="pw")
+        self.lookalike = User.objects.create_user("al.ice", password="pw")
+        self.host = f"lab-u{self.alice.pk}-xss_lab.lvh.me"
+        self.container = MagicMock()
+        self.container.labels = {LAB_OWNER_LABEL: str(self.alice.pk)}
+        patcher = patch("introduction.views.get_docker_client")
+        self.get_client = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.get_client.return_value.containers.get.return_value = self.container
 
-    def verify(self, host, user=None):
-        if user:
-            self.client.force_login(user)
-        return self.client.get(self.url, HTTP_X_FORWARDED_HOST=host)
+    def verify(self, host, uri="/", cookie=None):
+        if cookie:
+            self.client.cookies["pygoat_lab_auth"] = cookie
+        return self.client.get(self.url, HTTP_X_FORWARDED_HOST=host, HTTP_X_FORWARDED_URI=uri)
 
-    def test_owner_is_allowed(self):
-        resp = self.verify("lab-alice-xss_lab.lvh.me", self.alice)
+    def exchange(self, user, host=None):
+        host = host or self.host
+        token = make_lab_access_token(user.pk, host)
+        return self.verify(host, "/lab1?" + urlencode({"q": "x", "pygoat_lab_token": token}))
+
+    def test_token_is_exchanged_for_host_only_cookie(self):
+        resp = self.exchange(self.alice)
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], f"http://{self.host}/lab1?q=x")
+        cookie = resp.cookies["pygoat_lab_auth"]
+        self.assertEqual(cookie["domain"], "")
+        self.assertTrue(cookie["httponly"])
+        self.get_client.return_value.containers.get.assert_called_with(f"lab-u{self.alice.pk}-xss_lab")
+
+    def test_cookie_grants_access(self):
+        cookie = self.exchange(self.alice).cookies["pygoat_lab_auth"].value
+        resp = self.verify("LAB-U%d-XSS_lab.lvh.me:80" % self.alice.pk, cookie=cookie)
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp["X-Forwarded-User"], "alice")
+        self.assertEqual(resp["X-Forwarded-User"], str(self.alice.pk))
 
-    def test_host_with_port_and_mixed_case_is_allowed(self):
-        resp = self.verify("LAB-Alice-XSS_lab.lvh.me:80", self.alice)
-        self.assertEqual(resp.status_code, 200)
+    def test_main_app_session_alone_is_not_enough(self):
+        self.client.force_login(self.alice)
+        self.assertEqual(self.verify(self.host).status_code, 401)
 
     def test_anonymous_is_rejected(self):
-        self.assertEqual(self.verify("lab-alice-xss_lab.lvh.me").status_code, 401)
+        self.assertEqual(self.verify(self.host).status_code, 401)
 
-    def test_other_users_lab_is_forbidden(self):
-        resp = self.verify("lab-alice-bob-xss_lab.lvh.me", self.alice)
+    def test_cookie_for_other_lab_host_is_rejected(self):
+        cookie = make_lab_auth_cookie(self.alice.pk, f"lab-u{self.alice.pk}-sql_injection_lab.lvh.me")
+        self.assertEqual(self.verify(self.host, cookie=cookie).status_code, 403)
+
+    def test_token_for_other_user_is_rejected(self):
+        resp = self.exchange(self.lookalike, host=self.host)
+        self.assertEqual(resp.status_code, 403)
+        self.assertNotIn("pygoat_lab_auth", resp.cookies)
+
+    def test_container_with_other_owner_label_is_rejected(self):
+        self.container.labels = {LAB_OWNER_LABEL: str(self.lookalike.pk)}
+        self.assertEqual(self.exchange(self.alice).status_code, 403)
+
+    def test_forged_token_is_rejected(self):
+        resp = self.verify(self.host, "/?pygoat_lab_token=" + "x" * 40)
         self.assertEqual(resp.status_code, 403)
 
-    def test_hyphenated_username_owner_is_allowed(self):
-        resp = self.verify("lab-alice-bob-xss_lab.lvh.me", self.alice_bob)
-        self.assertEqual(resp.status_code, 200)
+    def test_token_redirect_stays_on_lab_host(self):
+        token = make_lab_access_token(self.alice.pk, self.host)
+        resp = self.verify(self.host, "//evil.com/x?pygoat_lab_token=" + token)
+        self.assertEqual(resp["Location"], f"http://{self.host}/x")
 
-    def test_hyphenated_user_cannot_reach_prefix_user(self):
-        resp = self.verify("lab-alice-xss_lab.lvh.me", self.alice_bob)
-        self.assertEqual(resp.status_code, 403)
+    def test_username_style_host_is_forbidden(self):
+        cookie = make_lab_auth_cookie(self.alice.pk, "lab-alice-xss_lab.lvh.me")
+        self.assertEqual(self.verify("lab-alice-xss_lab.lvh.me", cookie=cookie).status_code, 403)
 
     def test_unknown_lab_is_forbidden(self):
-        resp = self.verify("lab-alice-not_a_lab.lvh.me", self.alice)
-        self.assertEqual(resp.status_code, 403)
+        host = f"lab-u{self.alice.pk}-not_a_lab.lvh.me"
+        cookie = make_lab_auth_cookie(self.alice.pk, host)
+        self.assertEqual(self.verify(host, cookie=cookie).status_code, 403)
 
     def test_foreign_domain_is_rejected(self):
-        resp = self.verify("lab-alice-xss_lab.evil.com", self.alice)
-        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(self.verify(f"lab-u{self.alice.pk}-xss_lab.evil.com").status_code, 400)
 
     def test_missing_forwarded_host_is_rejected(self):
-        self.client.force_login(self.alice)
         self.assertEqual(self.client.get(self.url).status_code, 400)
+
+
+class SharedCookieScopeTests(TestCase):
+    def test_main_app_cookies_are_host_only(self):
+        self.assertIsNone(settings.SESSION_COOKIE_DOMAIN)
+        self.assertIsNone(settings.CSRF_COOKIE_DOMAIN)
+
+    @patch("challenge.views.get_docker_client", return_value=None)
+    def test_lab_origin_cannot_post_to_main_app(self, _client):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(User.objects.create_user("u", password="pw"))
+        token = "a" * 32
+        client.cookies["csrftoken"] = token
+
+        def post(origin):
+            return client.post(
+                "/challenge/stop-labs/", {"csrfmiddlewaretoken": token},
+                HTTP_ORIGIN=origin, HTTP_HOST="lvh.me",
+            )
+
+        self.assertEqual(post("http://lab-u1-xss_lab.lvh.me").status_code, 403)
+        self.assertNotEqual(post("http://lvh.me").status_code, 403)
 
 
 class RegistrationAndRobotsTests(TestCase):

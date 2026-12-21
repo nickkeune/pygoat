@@ -183,24 +183,32 @@ CSRF_TRUSTED_ORIGINS = [
     "http://172.16.189.10",
     "http://lvh.me:8000",
     "http://lvh.me",
-    "http://*.lvh.me",
 ]
 
 TRAEFIK_URLS = [
-    'http://localhost:8080/api/http/routers',     
-    'http://traefik_proxy:8080/api/http/routers',
+    'http://localhost:8082/ping',     
+    'http://traefik_proxy:8082/ping',
 ]
 
 LAB_DOMAIN = os.environ.get("LAB_DOMAIN", "localhost")
-# DOCKER_NETWORK = "my_network"
 # LABS_PER_USER_LIMIT = 3
 
 # Per-user lab isolation via Traefik ForwardAuth (see traefik_auth_verify).
-# Needs the session cookie shared with lab subdomains, so set all three
-# together, e.g. LAB_DOMAIN=lvh.me, LAB_COOKIE_DOMAIN=.lvh.me,
-# LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/ (see docker-compose.yml).
+# The main app's session and CSRF cookies stay host-only and are never sent
+# to lab subdomains. Instead, start_lab hands out a short-lived signed token
+# that /auth/verify/ exchanges for a cookie scoped to that one lab host.
+# Set LAB_DOMAIN=lvh.me and LAB_FORWARD_AUTH_URL=http://web:8000/auth/verify/
+# (see docker-compose.yml).
 LAB_FORWARD_AUTH_URL = os.environ.get("LAB_FORWARD_AUTH_URL", "")
-SESSION_COOKIE_DOMAIN = os.environ.get("LAB_COOKIE_DOMAIN") or None
-CSRF_COOKIE_DOMAIN = SESSION_COOKIE_DOMAIN
+LAB_ACCESS_TOKEN_MAX_AGE = 120
+LAB_AUTH_COOKIE_NAME = "pygoat_lab_auth"
+LAB_AUTH_COOKIE_MAX_AGE = 8 * 60 * 60
+
+# Each user's labs get their own Docker network that only Traefik joins, so
+# labs can't reach the web app or other users' labs. Subnets are /28s taken
+# from this pool.
+TRAEFIK_CONTAINER_NAME = os.environ.get("TRAEFIK_CONTAINER_NAME", "traefik_proxy")
+LAB_NETWORK_POOL = os.environ.get("LAB_NETWORK_POOL", "10.213.0.0/16")
+
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
