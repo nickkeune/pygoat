@@ -23,7 +23,7 @@
             <h4>Session Information</h4>
             <p class="bp">
                 Your current session is active. Remember that this lab demonstrates insecure session management.
-                The session token is a base64 encoded string containing your username and timestamp.
+                The session token is a random, server-side value that expires and is revoked on logout.
             </p>
             {% if role == 'user' %}
             <div class="lab">
@@ -48,9 +48,9 @@
             </ul>
         </div>
 
-        <div style="text-align: right; margin-top: 20px;">
-            <button type="button" onclick="logout()">Logout</button>
-        </div>
+        <form method="POST" action="/logout" style="text-align: right; margin-top: 20px;">
+            <button type="submit">Logout</button>
+        </form>
     </div>
 </div>
 
@@ -73,11 +73,4 @@
 }
 </style>
 
-<script>
-function logout() {
-    // Clear the session cookie and redirect to login
-    document.cookie = "session=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-    window.location.href = "/lab";
-}
-</script>
 {% endblock %} 
