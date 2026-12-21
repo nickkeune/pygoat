@@ -54,7 +54,10 @@ def _load_secret_key():
         fd = os.open(SECRET_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         with open(SECRET_KEY_FILE) as f:
-            return f.read().strip()
+            existing = f.read().strip()
+        if existing:
+            return existing
+        fd = os.open(SECRET_KEY_FILE, os.O_WRONLY | os.O_TRUNC)
     with os.fdopen(fd, "w") as f:
         f.write(key)
     return key

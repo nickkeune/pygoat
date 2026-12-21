@@ -129,3 +129,12 @@ class SecretKeyLoadingTests(SimpleTestCase):
             self.assertEqual(os.stat(first_file).st_mode & 0o777, 0o600)
             again = self.load_key("gunicorn", DJANGO_SECRET_KEY_FILE=first_file).stdout.strip()
             self.assertEqual(again, first)
+
+    def test_manage_py_fills_an_empty_key_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            key_file = os.path.join(d, "key")
+            open(key_file, "w").close()
+            key = self.load_key("manage.py", DJANGO_SECRET_KEY_FILE=key_file).stdout.strip()
+            self.assertTrue(key)
+            with open(key_file) as f:
+                self.assertEqual(f.read().strip(), key)
