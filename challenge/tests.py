@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import docker
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 
 from challenge.models import Challenge, Lab, UserChallenge
@@ -34,10 +35,48 @@ class DoItFastDockerTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["endpoint"], "http://localhost:49153")
         get_client.return_value.containers.run.assert_called_once_with(
-            "img", detach=True, ports={"5050/tcp": None}
+            "img",
+            detach=True,
+            name=f"chal-{self.user.id}-{self.chal.id}",
+            labels={"pygoat.challenge.owner": str(self.user.id), "pygoat.challenge.id": str(self.chal.id)},
+            mem_limit="512m",
+            pids_limit=256,
+            ports={"5050/tcp": ("127.0.0.1", None)},
         )
         user_chal = UserChallenge.objects.get()
         self.assertEqual((user_chal.container_id, user_chal.port, user_chal.is_live), ("abc123", 49153, True))
+
+    @patch("challenge.views.get_docker_client")
+    def test_untracked_container_with_same_name_is_removed(self, get_client):
+        stale = MagicMock(id="orphan")
+        get_client.return_value.containers.get.return_value = stale
+        self._mock_run(get_client)
+        self.assertEqual(self.client.post("/challenge/do-it-fast").json()["message"], "success")
+        get_client.return_value.containers.get.assert_called_once_with(f"chal-{self.user.id}-{self.chal.id}")
+        stale.remove.assert_called_once_with(force=True)
+
+    @override_settings(LABS_PER_USER_LIMIT=1)
+    @patch("challenge.views.get_docker_client")
+    def test_running_containers_count_toward_limit(self, get_client):
+        client = get_client.return_value
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.containers.list.return_value = [MagicMock(status="running")]
+        resp = self.client.post("/challenge/do-it-fast")
+        self.assertEqual(resp.status_code, 429)
+        client.containers.run.assert_not_called()
+        self.assertFalse(UserChallenge.objects.exists())
+
+    @patch("challenge.views.get_docker_client")
+    def test_start_takes_per_user_lock(self, get_client):
+        self._mock_run(get_client)
+        with patch("challenge.views._user_lab_lock") as lock:
+            self.client.post("/challenge/do-it-fast")
+        lock.assert_called_once_with("alice")
+
+    def test_user_challenge_is_unique_per_user(self):
+        UserChallenge.objects.create(user=self.user, challenge=self.chal, container_id="a", port=1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            UserChallenge.objects.create(user=self.user, challenge=self.chal, container_id="b", port=2)
 
     @patch("challenge.views.get_docker_client", return_value=None)
     def test_start_without_docker_returns_503(self, _client):

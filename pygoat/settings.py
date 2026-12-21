@@ -193,7 +193,9 @@ TRAEFIK_URLS = [
 
 LAB_DOMAIN = os.environ.get("LAB_DOMAIN", "localhost")
 # DOCKER_NETWORK = "my_network"
-# LABS_PER_USER_LIMIT = 3
+# LABS_PER_USER_LIMIT = 3  # running labs + challenges per user
+# Host address challenge container ports are published on
+# CHALLENGE_BIND_ADDRESS = "127.0.0.1"
 
 # Per-user lab isolation via Traefik ForwardAuth (see traefik_auth_verify).
 # Needs the session cookie shared with lab subdomains, so set all three
