@@ -59,6 +59,7 @@ def load_users():
         password = os.environ.get(env_var)
         if not password:
             password = secrets.token_urlsafe(12)
+            os.environ[env_var] = password
             app.logger.warning(
                 "%s not set; generated password for %s: %s", env_var, username, password
             )
