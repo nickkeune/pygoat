@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 from contextlib import contextmanager
 import re
+import secrets
 from django.conf import settings
 import time
 import requests
@@ -246,12 +247,41 @@ def _resolve_build_path(build_location: str) -> str:
     return build_path
 
 
+# Image label recording which lab sources an image was built from
+LAB_BUILD_HASH_LABEL = "pygoat.build_hash"
+_BUILD_HASH_SKIP_DIRS = {"__pycache__", "instance", ".git"}
+_BUILD_HASH_SKIP_SUFFIXES = (".pyc", ".db", ".sqlite3", ".log")
+
+
+def _build_context_hash(build_path: str) -> str:
+    digest = hashlib.sha256()
+    for root, dirs, files in os.walk(build_path):
+        dirs[:] = sorted(d for d in dirs if d not in _BUILD_HASH_SKIP_DIRS)
+        for name in sorted(files):
+            if name.endswith(_BUILD_HASH_SKIP_SUFFIXES):
+                continue
+            path = os.path.join(root, name)
+            digest.update(os.path.relpath(path, build_path).encode() + b"\0")
+            with open(path, "rb") as f:
+                digest.update(hashlib.sha256(f.read()).digest())
+    return digest.hexdigest()
+
+
 def _ensure_image_built(client, image: str, build_location: str):
+    """Return the lab image, rebuilding it when its sources have changed."""
+    build_path = _resolve_build_path(build_location)
+    build_hash = _build_context_hash(build_path)
     try:
-        client.images.get(image)
+        existing = client.images.get(image)
+        if existing.labels.get(LAB_BUILD_HASH_LABEL) == build_hash:
+            return existing
     except docker.errors.ImageNotFound:
-        build_path = _resolve_build_path(build_location)
-        client.images.build(path=build_path, tag=image, rm=True, forcerm=True)
+        pass
+    built, _logs = client.images.build(
+        path=build_path, tag=image, rm=True, forcerm=True,
+        labels={LAB_BUILD_HASH_LABEL: build_hash},
+    )
+    return built
 
 
 def _copy_common_css(container):
@@ -374,15 +404,17 @@ def start_lab(request, lab_image_name):
         return JsonResponse({'status': 'error', 'message': f'Error loading lab configuration: {str(e)}'}, status=500)
 
     try:
-        container = _get_container_or_none(client, container_name)
-        if container is None:
-            # Can take minutes; done before taking the per-user lock
-            _ensure_image_built(client, safe_image, build_location)
+        # Can take minutes; done before taking the per-user lock
+        image = _ensure_image_built(client, safe_image, build_location)
 
         created = False
         with _user_lab_lock(username):
             # Re-read: a parallel request may have created/started it meanwhile
             container = _get_container_or_none(client, container_name)
+            if container is not None and container.attrs.get("Image") != image.id:
+                # Built from outdated lab sources; replace it
+                container.remove(force=True)
+                container = None
             if container is None or container.status != 'running':
                 try:
                     running_others = [
@@ -447,6 +479,7 @@ def _create_lab_container(client, image, container_name, domain, lab_port):
         network=getattr(settings, "DOCKER_NETWORK", "my_network"),
         mem_limit="512m",
         healthcheck=healthcheck,
+        environment={"FLASK_SECRET_KEY": secrets.token_hex(32)},
     )
     _copy_common_css(container)
     container.start()

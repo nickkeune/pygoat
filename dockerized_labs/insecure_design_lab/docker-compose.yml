@@ -3,5 +3,7 @@ services:
     build: .
     ports:
       - "5008:5008"
+    environment:
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?Set FLASK_SECRET_KEY, e.g. export FLASK_SECRET_KEY=$$(python3 -c "import secrets; print(secrets.token_hex(32))")}
     volumes:
       - .:/app

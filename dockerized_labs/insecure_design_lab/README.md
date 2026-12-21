@@ -16,6 +16,7 @@ The lab demonstrates insecure design through:
 3. Navigate to the lab directory
 4. Run:
 ```bash
+export FLASK_SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
 docker-compose up --build
 ```
 5. Visit http://localhost:5008 in your browser

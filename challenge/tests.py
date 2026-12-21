@@ -9,7 +9,10 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
 from challenge.models import Challenge, Lab, UserChallenge
-from challenge.views import _ensure_image_built, _resolve_build_path, _user_lab_lock, wait_for_health
+from challenge.views import (
+    LAB_BUILD_HASH_LABEL, _build_context_hash, _ensure_image_built, _resolve_build_path, _user_lab_lock,
+    wait_for_health,
+)
 
 
 class DoItFastDockerTests(TestCase):
@@ -151,10 +154,27 @@ class LabContainerTests(TestCase):
     def test_build_removes_intermediate_containers(self):
         client = MagicMock()
         client.images.get.side_effect = docker.errors.ImageNotFound("x")
+        client.images.build.return_value = (MagicMock(), [])
         _ensure_image_built(client, "xss_lab", "dockerized_labs/xss_lab")
         kwargs = client.images.build.call_args.kwargs
         self.assertTrue(kwargs["rm"])
         self.assertTrue(kwargs["forcerm"])
+
+    def test_current_image_is_reused(self):
+        client = MagicMock()
+        current = client.images.get.return_value
+        current.labels = {LAB_BUILD_HASH_LABEL: _build_context_hash(_resolve_build_path("dockerized_labs/xss_lab"))}
+        self.assertIs(_ensure_image_built(client, "xss_lab", "dockerized_labs/xss_lab"), current)
+        client.images.build.assert_not_called()
+
+    def test_image_from_outdated_sources_is_rebuilt(self):
+        client = MagicMock()
+        client.images.get.return_value.labels = {LAB_BUILD_HASH_LABEL: "old"}
+        rebuilt = MagicMock()
+        client.images.build.return_value = (rebuilt, [])
+        self.assertIs(_ensure_image_built(client, "xss_lab", "dockerized_labs/xss_lab"), rebuilt)
+        labels = client.images.build.call_args.kwargs["labels"]
+        self.assertEqual(labels[LAB_BUILD_HASH_LABEL], _build_context_hash(_resolve_build_path("dockerized_labs/xss_lab")))
 
     def test_build_refuses_outside_path(self):
         client = MagicMock()
@@ -207,6 +227,9 @@ class LabQuotaTests(TestCase):
         self.user = User.objects.create_user("carol", password="pw")
         self.client.force_login(self.user)
         Lab.objects.create(name="xss_lab", build_location="dockerized_labs/xss_lab", port=5006)
+        patcher = patch("challenge.views._ensure_image_built", return_value=MagicMock(id="img-current"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _container(self, name, status):
         c = MagicMock()
@@ -228,11 +251,26 @@ class LabQuotaTests(TestCase):
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")
+    def test_new_lab_gets_random_flask_secret_key(self, get_client, _traefik):
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        client.containers.get.side_effect = docker.errors.NotFound("x")
+        client.containers.create.return_value.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        self.client.get("/challenge/start-lab/xss_lab/")
+        self.client.get("/challenge/start-lab/xss_lab/")
+        keys = [c.kwargs["environment"]["FLASK_SECRET_KEY"] for c in client.containers.create.call_args_list]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(len(keys[0]), 64)
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertNotIn("your-secret-key-here", keys)
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
     def test_restarted_lab_failing_health_is_not_deleted(self, get_client, _traefik):
         client = get_client.return_value
         client.containers.list.return_value = []
         existing = self._container("lab-carol-xss_lab", "exited")
-        existing.attrs = {"State": {"Health": {"Status": "unhealthy"}}}
+        existing.attrs = {"Image": "img-current", "State": {"Health": {"Status": "unhealthy"}}}
         client.containers.get.return_value = existing
         resp = self.client.get("/challenge/start-lab/xss_lab/")
         self.assertEqual(resp.status_code, 500)
@@ -240,6 +278,22 @@ class LabQuotaTests(TestCase):
         existing.stop.assert_called_once()
         existing.remove.assert_not_called()
         client.containers.create.assert_not_called()
+
+    @patch("challenge.views.check_traefik_reachable", return_value=True)
+    @patch("challenge.views.get_docker_client")
+    def test_lab_from_outdated_image_is_replaced(self, get_client, _traefik):
+        client = get_client.return_value
+        client.containers.list.return_value = []
+        stale = self._container("lab-carol-xss_lab", "running")
+        stale.attrs = {"Image": "img-old"}
+        client.containers.get.return_value = stale
+        new = client.containers.create.return_value
+        new.attrs = {"State": {"Health": {"Status": "healthy"}}}
+        resp = self.client.get("/challenge/start-lab/xss_lab/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["status"], "created")
+        stale.remove.assert_called_once_with(force=True)
+        client.containers.create.assert_called_once()
 
     @patch("challenge.views.check_traefik_reachable", return_value=True)
     @patch("challenge.views.get_docker_client")
