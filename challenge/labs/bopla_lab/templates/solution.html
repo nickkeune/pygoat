@@ -107,7 +107,7 @@
             
             <pre># Login and get session
 curl -X POST http://localhost:8080/login \
-  -d "username=user1&password=password123" \
+  -d "username=user1&password=$BOPLA_USER1_PASSWORD" \
   -c cookies.txt
 
 # Test vulnerable endpoint

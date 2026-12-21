@@ -25,17 +25,11 @@
             <div class="login-form">
                 <h4>Available Test Accounts:</h4>
                 <div class="bp">
-                    <strong>Developer Account:</strong><br>
-                    Username: user1<br>
-                    Password: password123<br><br>
-                    
-                    <strong>Manager Account:</strong><br>
-                    Username: user2<br>
-                    Password: pass456<br><br>
-                    
-                    <strong>Admin Account:</strong><br>
-                    Username: admin<br>
-                    Password: admin123
+                    <strong>Developer Account:</strong> user1<br>
+                    <strong>Manager Account:</strong> user2<br>
+                    <strong>Admin Account:</strong> admin<br><br>
+                    The developer password is shown on the login page. Manager and admin passwords come from the
+                    BOPLA_USER2_PASSWORD and BOPLA_ADMIN_PASSWORD environment variables, or are generated at startup and printed in the lab's logs.
                 </div>
                 
                 <button onclick="window.location.href='/login'">Go to Login</button>
