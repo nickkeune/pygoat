@@ -13,8 +13,8 @@ COPY . .
 ENV FLASK_APP=app.py
 ENV PYTHONUNBUFFERED=1
 
-RUN adduser -D app
-USER app
+RUN adduser -D -H -u 10001 appuser
+USER 10001
 
 # Expose port 5000
 EXPOSE 5000
