@@ -1,9 +1,11 @@
-from flask import Flask, render_template, request, session
+from flask import Flask, abort, render_template, request, session
+from urllib.parse import urlparse
 from dataclasses import dataclass
 import os
 
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
+app.config["SESSION_COOKIE_NAME"] = "broken_access_lab_session"
 
 
 @dataclass
@@ -33,6 +35,9 @@ def lab():
 @app.route("/lab/login", methods=["GET", "POST"])
 def lab_login():
     if request.method == "POST":
+        origin = request.headers.get("Origin")
+        if origin and urlparse(origin).netloc != request.host:
+            abort(403)
         username = request.form.get("username")
         password = request.form.get("password")
         user = users.get(username)
