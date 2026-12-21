@@ -85,8 +85,15 @@ def _is_locked_out(key):
 
 
 def _record_failed_login(key):
+    now = time.monotonic()
     with _failed_logins_lock:
-        count, first_failure = _failed_logins.get(key, (0, time.monotonic()))
+        for stale_key in [
+            k
+            for k, (_, first) in _failed_logins.items()
+            if now - first > LOGIN_LOCKOUT_SECONDS
+        ]:
+            del _failed_logins[stale_key]
+        count, first_failure = _failed_logins.get(key, (0, now))
         _failed_logins[key] = (count + 1, first_failure)
 
 
@@ -160,7 +167,8 @@ def login():
             session.modified = True
             return redirect(url_for("dashboard"))
         else:
-            _record_failed_login(key)
+            if username in USERS:
+                _record_failed_login(key)
             return render_template("login.html", error="Invalid username or password")
 
     return render_template("login.html")
