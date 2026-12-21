@@ -124,6 +124,9 @@ def change_role():
 
     if new_role not in ALLOWED_ROLES:
         return render_template("lab2.html", message="Invalid role"), 400
+    admins = [name for name, user in users.items() if user["role"] == "admin"]
+    if new_role != "admin" and admins == [username]:
+        return render_template("lab2.html", message="Cannot remove the last admin"), 400
     if username in users:
         # Vulnerable - no logging of role changes
         old_role = users[username]["role"]
