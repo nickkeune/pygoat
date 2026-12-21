@@ -32,6 +32,8 @@ docker-compose up --build
 
 2. Access the lab at http://localhost:8080
 
+The admin password is not part of the source. Set `BROKEN_ACCESS_ADMIN_PASSWORD` to choose one; otherwise a random password is generated at startup. Only its Argon2 hash is kept in memory.
+
 ### Manual Setup
 
 1. Create a virtual environment:
