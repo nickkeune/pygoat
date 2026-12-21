@@ -114,6 +114,13 @@ class DeliverOtpTests(unittest.TestCase):
                 lab.deliver_otp("user@example.com", "123456")
             self.assertEqual(any("123456" in line for line in logs.output), expected)
 
+    def test_email_newlines_cannot_forge_log_lines(self):
+        forged = "x@example.com\nOne-time code for admin@pygoat.com: 000000"
+        with mock.patch.dict(lab.os.environ, {"OTP_LOG_DELIVERY": "1"}), \
+                self.assertLogs(lab.app.logger, "WARNING") as logs:
+            lab.deliver_otp(forged, "123456")
+        self.assertNotIn("\n", logs.output[0])
+
 
 if __name__ == "__main__":
     unittest.main()
