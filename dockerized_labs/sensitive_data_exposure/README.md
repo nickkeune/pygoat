@@ -26,6 +26,13 @@ docker-compose up -d
 
 4. Open your browser and head to http://localhost:8000
 
+### Configuration
+
+The lab reads these environment variables:
+- `DJANGO_SECRET_KEY`: signing key. If unset, the container generates a random one at first startup and stores it in `.secret_key`.
+- `DJANGO_DEBUG`: set to `true` to enable Django debug pages (off by default).
+- `DJANGO_ALLOWED_HOSTS`: comma-separated hostnames (default `localhost,127.0.0.1,.localhost,.lvh.me`).
+
 ### Quick Testing
 
 Don't want to create an account? No worries! Use the demo login:
