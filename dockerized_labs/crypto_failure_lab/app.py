@@ -66,37 +66,40 @@ def verify_user(users, username, password):
     return stored_hash is not None
 
 
-def _recent_failures(client_ip, now):
-    failures = login_failures[client_ip]
-    while failures and now - failures[0] > LOGIN_WINDOW_SECONDS:
-        failures.popleft()
-    return failures
+def _recent_attempts(client_ip, now):
+    attempts = login_failures[client_ip]
+    while attempts and now - attempts[0][0] > LOGIN_WINDOW_SECONDS:
+        attempts.popleft()
+    return attempts
 
 
-def is_rate_limited(client_ip):
-    with login_failures_lock:
-        return len(_recent_failures(client_ip, time.monotonic())) >= MAX_LOGIN_ATTEMPTS
-
-
-def record_login_failure(client_ip):
+def reserve_login_attempt(client_ip):
     with login_failures_lock:
         now = time.monotonic()
-        _recent_failures(client_ip, now).append(now)
+        attempts = _recent_attempts(client_ip, now)
+        if len(attempts) >= MAX_LOGIN_ATTEMPTS:
+            return None
+        attempt = (now, object())
+        attempts.append(attempt)
+        return attempt
 
 
-def clear_login_failures(client_ip):
+def release_login_attempt(client_ip, attempt):
     with login_failures_lock:
-        login_failures.pop(client_ip, None)
+        try:
+            login_failures[client_ip].remove(attempt)
+        except ValueError:
+            pass
 
 
 def login_allowed(users, username, password):
     client_ip = request.remote_addr or "unknown"
-    if is_rate_limited(client_ip):
+    attempt = reserve_login_attempt(client_ip)
+    if attempt is None:
         return None
     if verify_user(users, username, password):
-        clear_login_failures(client_ip)
+        release_login_attempt(client_ip, attempt)
         return True
-    record_login_failure(client_ip)
     return False
 
 
