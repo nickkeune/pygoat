@@ -12,6 +12,8 @@ import json
 import os
 import secrets
 import smtplib
+import ssl
+import threading
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 import base64
@@ -72,7 +74,9 @@ def send_reset_email(email, reset_link):
         f"Use this link within 15 minutes to reset your password: {reset_link}"
     )
     try:
-        with smtplib.SMTP(mail_server, int(os.environ.get("MAIL_PORT", "25"))) as smtp:
+        with smtplib.SMTP(mail_server, int(os.environ.get("MAIL_PORT", "587"))) as smtp:
+            if os.environ.get("MAIL_USE_TLS", "1") != "0":
+                smtp.starttls(context=ssl.create_default_context())
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException):
         app.logger.exception("Failed to send password reset email")
@@ -151,8 +155,11 @@ def reset_password():
                 "username": username,
                 "expires": datetime.utcnow() + RESET_TOKEN_TTL,
             }
-            reset_link = url_for("reset_form", token=token, _external=True)
-            send_reset_email(email, reset_link)
+            base_url = os.environ.get("APP_BASE_URL", "http://localhost:5000")
+            reset_link = base_url.rstrip("/") + url_for("reset_form", token=token)
+            threading.Thread(
+                target=send_reset_email, args=(email, reset_link), daemon=True
+            ).start()
             break
 
     flash(RESET_REQUESTED_MESSAGE)
@@ -178,7 +185,8 @@ def reset_confirm(token):
         flash("Passwords do not match")
         return redirect(url_for("reset_form", token=token))
 
-    password_reset_tokens.pop(token_hash, None)
+    if password_reset_tokens.pop(token_hash, None) is None:
+        return "Invalid or expired token", 400
     username = entry["username"]
     if username not in users:
         return "Invalid or expired token", 400
