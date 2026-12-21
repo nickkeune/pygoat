@@ -6,6 +6,8 @@ services:
     environment:
       - FLASK_APP=app.py
       - FLASK_ENV=development
+      - SECURITY_HEADERS_LAB_JOHN_DOE_PASSWORD
+      - SECURITY_HEADERS_LAB_JANE_SMITH_PASSWORD
     volumes:
       - .:/app
     restart: unless-stopped
