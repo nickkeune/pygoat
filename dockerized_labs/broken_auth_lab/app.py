@@ -174,8 +174,13 @@ def dashboard():
 
 @app.route("/logout", methods=["POST"])
 def logout():
-    sessions.pop(request.cookies.get(SESSION_COOKIE_NAME), None)
     response = make_response(redirect(url_for("lab")))
+    session_token = request.cookies.get(SESSION_COOKIE_NAME)
+    # Cross-site POSTs don't carry the SameSite=Lax cookie, so they can't
+    # reach this point and clear the user's cookie.
+    if not get_session_user(session_token):
+        return response
+    sessions.pop(session_token, None)
     response.delete_cookie(
         SESSION_COOKIE_NAME,
         httponly=True,
