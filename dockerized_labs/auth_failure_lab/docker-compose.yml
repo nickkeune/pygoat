@@ -7,3 +7,4 @@ services:
       - .:/app
     environment:
       - FLASK_ENV=development
+      - OTP_LOG_DELIVERY=1

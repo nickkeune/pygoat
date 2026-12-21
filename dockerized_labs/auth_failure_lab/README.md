@@ -10,6 +10,7 @@ This lab demonstrates OWASP Top 10 vulnerability Identification and Authenticati
    - Codes expire after 5 minutes and are single use
    - After 5 failed attempts the email is locked for 5 minutes; requesting a new code does not reset the count
    - Missing or empty codes are rejected; codes are compared with `hmac.compare_digest`
+   - The lab has no mail transport: with `OTP_LOG_DELIVERY=1` (set in `docker-compose.yml`) the code is written to the container log
    - Set the `SECRET_KEY` environment variable to keep sessions valid across restarts
 
 2. Lab 2 - Admin Panel:

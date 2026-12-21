@@ -106,5 +106,14 @@ class Lab1OtpTests(unittest.TestCase):
         self.assert_logged_in(resp, False)
 
 
+class DeliverOtpTests(unittest.TestCase):
+    def test_code_logged_only_when_enabled(self):
+        for value, expected in (("1", True), ("", False)):
+            with mock.patch.dict(lab.os.environ, {"OTP_LOG_DELIVERY": value}), \
+                    self.assertLogs(lab.app.logger, "WARNING") as logs:
+                lab.deliver_otp("user@example.com", "123456")
+            self.assertEqual(any("123456" in line for line in logs.output), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

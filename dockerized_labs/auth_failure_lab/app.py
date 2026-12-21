@@ -112,8 +112,15 @@ def generate_otp():
 
 
 def deliver_otp(email, otp):
-    """Out-of-band delivery hook (e.g. email). The code is never put in a response."""
-    app.logger.info("One-time code issued for %s", email)
+    """Out-of-band delivery hook (e.g. email). The code is never put in a response.
+
+    The lab has no mail transport; set OTP_LOG_DELIVERY=1 to write codes to the
+    server log (visible only to whoever runs the container) for local use.
+    """
+    if os.environ.get("OTP_LOG_DELIVERY") == "1":
+        app.logger.warning("One-time code for %s: %s", email, otp)
+    else:
+        app.logger.warning("One-time code issued for %s (delivery not configured)", email)
 
 
 def _purge_expired_otp_challenges(now):
