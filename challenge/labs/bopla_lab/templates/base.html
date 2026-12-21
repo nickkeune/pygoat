@@ -43,12 +43,10 @@
                 const data = await response.json();
                 
                 if (endpoint === 'details') {
-                    console.log('%c VULNERABLE API RESPONSE (Check this console!):', 'color: red; font-weight: bold; font-size: 14px;');
                     console.log('%cAPI Endpoint:', 'font-weight: bold;', `/api/project/${projectId}/details`);
-                    console.log('%cSensitive Data Exposed:', 'color: red; font-weight: bold;');
                     console.log(data);
                     
-                    alert('Vulnerable API called! Check browser console (F12) to see the exposed sensitive data.\n\nLook for budget, client_credentials, internal_notes, and team_members!');
+                    alert('API called! Check browser console (F12) to see the role-filtered response.');
                 } else {
                     const responseDiv = document.getElementById('api-response');
                     if (responseDiv) {
