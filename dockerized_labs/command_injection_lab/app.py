@@ -1,14 +1,9 @@
 from flask import Flask, render_template, request
 import subprocess
 import os
-import re
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
-
-HOSTNAME_RE = re.compile(
-    r"(?=.{1,253}\Z)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
-)
 
 
 @app.route("/")
@@ -21,20 +16,22 @@ def index():
 def lab1():
     """Lab 1: Name Server Lookup with Command Injection"""
     if request.method == "POST":
-        domain = request.form.get("domain", "").strip()
+        domain = request.form.get("domain", "")
         os_type = request.form.get("os", "")
 
-        if not HOSTNAME_RE.fullmatch(domain):
-            return render_template("lab1.html", output="Invalid domain name"), 400
+        if os_type == "win":
+            command = f"nslookup {domain}"
+        else:
+            command = f"dig {domain}"
 
-        # argv list, no shell: the domain is only ever a single argument
-        argv = ["nslookup", domain] if os_type == "win" else ["dig", domain]
         try:
-            result = subprocess.run(
-                argv, capture_output=True, text=True, timeout=10, check=False
+            # Intentionally vulnerable command execution
+            process = subprocess.Popen(
+                command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
-            output = result.stdout + result.stderr
-        except (OSError, subprocess.TimeoutExpired) as e:
+            stdout, stderr = process.communicate()
+            output = stdout.decode("utf-8") + stderr.decode("utf-8")
+        except Exception as e:
             output = str(e)
 
         return render_template("lab1.html", output=output)
