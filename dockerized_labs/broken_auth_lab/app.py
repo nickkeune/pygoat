@@ -13,7 +13,7 @@ import os
 import secrets
 import smtplib
 import ssl
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 import base64
@@ -38,6 +38,7 @@ users = {
 # Maps sha256(token) -> {"username": ..., "expires": datetime}
 password_reset_tokens = {}
 RESET_TOKEN_TTL = timedelta(minutes=15)
+reset_mail_executor = ThreadPoolExecutor(max_workers=2)
 RESET_REQUESTED_MESSAGE = (
     "If an account exists for that email, a password reset link has been sent."
 )
@@ -74,7 +75,9 @@ def send_reset_email(email, reset_link):
         f"Use this link within 15 minutes to reset your password: {reset_link}"
     )
     try:
-        with smtplib.SMTP(mail_server, int(os.environ.get("MAIL_PORT", "587"))) as smtp:
+        with smtplib.SMTP(
+            mail_server, int(os.environ.get("MAIL_PORT", "587")), timeout=10
+        ) as smtp:
             if os.environ.get("MAIL_USE_TLS", "1") != "0":
                 smtp.starttls(context=ssl.create_default_context())
             smtp.send_message(message)
@@ -157,9 +160,7 @@ def reset_password():
             }
             base_url = os.environ.get("APP_BASE_URL", "http://localhost:5000")
             reset_link = base_url.rstrip("/") + url_for("reset_form", token=token)
-            threading.Thread(
-                target=send_reset_email, args=(email, reset_link), daemon=True
-            ).start()
+            reset_mail_executor.submit(send_reset_email, email, reset_link)
             break
 
     flash(RESET_REQUESTED_MESSAGE)
