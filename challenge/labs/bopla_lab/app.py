@@ -56,6 +56,7 @@ ROLE_PROJECT_FIELDS = {
     "manager": ("team_members",),
     "admin": ("team_members", "budget", "client_credentials", "internal_notes"),
 }
+SENSITIVE_PROJECT_FIELDS = ("budget", "client_credentials", "internal_notes")
 
 current_user = None
 
@@ -66,8 +67,10 @@ def can_view_project(user, project_id):
     return project_id in users.get(user.get("username"), {}).get("projects", set())
 
 
-def project_view(project, role):
+def project_view(project, role, include_sensitive=True):
     fields = PUBLIC_PROJECT_FIELDS + ROLE_PROJECT_FIELDS.get(role, ())
+    if not include_sensitive:
+        fields = tuple(f for f in fields if f not in SENSITIVE_PROJECT_FIELDS)
     return {field: project[field] for field in fields}
 
 
@@ -139,7 +142,11 @@ def get_project_safe(project_id):
     if error:
         return error
 
-    return jsonify(project_view(project, current_user.get("role", "developer")))
+    return jsonify(
+        project_view(
+            project, current_user.get("role", "developer"), include_sensitive=False
+        )
+    )
 
 
 @app.route("/logout")
