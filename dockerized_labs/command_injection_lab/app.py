@@ -1,9 +1,14 @@
 from flask import Flask, render_template, request
-import subprocess
 import os
+import re
+import subprocess
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "your-secret-key-here"
+
+DOMAIN_RE = re.compile(
+    r"(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
+)
 
 
 @app.route("/")
@@ -16,22 +21,20 @@ def index():
 def lab1():
     """Lab 1: Name Server Lookup with Command Injection"""
     if request.method == "POST":
-        domain = request.form.get("domain", "")
+        domain = request.form.get("domain", "").strip()
         os_type = request.form.get("os", "")
 
-        if os_type == "win":
-            command = f"nslookup {domain}"
-        else:
-            command = f"dig {domain}"
+        if not DOMAIN_RE.fullmatch(domain):
+            return render_template("lab1.html", output="Invalid domain name.")
 
+        tool = "nslookup" if os_type == "win" else "dig"
         try:
-            # Intentionally vulnerable command execution
-            process = subprocess.Popen(
-                command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            # Argument list without a shell, so the domain can't add commands
+            result = subprocess.run(
+                [tool, domain], capture_output=True, text=True, timeout=10, check=False
             )
-            stdout, stderr = process.communicate()
-            output = stdout.decode("utf-8") + stderr.decode("utf-8")
-        except Exception as e:
+            output = result.stdout + result.stderr
+        except (OSError, subprocess.TimeoutExpired) as e:
             output = str(e)
 
         return render_template("lab1.html", output=output)

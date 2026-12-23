@@ -116,3 +116,19 @@ class LabCategoryMapping(models.Model):
     def __str__(self):
         return f"{self.lab.name} -> {self.category}/{self.display_name}"
 
+
+class LabAccessGrant(models.Model):
+    """
+    Server-side lab sign-in for one lab host. Only a hash of the random token
+    is stored; a grant is valid only while the issuing Django session is.
+    """
+
+    ACCESS = "access"
+    COOKIE = "cookie"
+
+    token_hash = models.CharField(max_length=64, unique=True)
+    kind = models.CharField(max_length=10)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    host = models.CharField(max_length=255)
+    session_key = models.CharField(max_length=40)
+    expires_at = models.DateTimeField(db_index=True)

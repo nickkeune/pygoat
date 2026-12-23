@@ -26,8 +26,7 @@
             </div>
             {% elif query %}
             <div class="search-result">
-                {# Vulnerable: Reflects unescaped user input #}
-                <h3>The company '{{ query|safe }}' You searched for is not Part of FAANG</h3>
+                <h3>The company '{{ query }}' You searched for is not Part of FAANG</h3>
             </div>
             {% endif %}
         </div>
@@ -36,24 +35,24 @@
     <div class="box">
         <h4>Lab Instructions</h4>
         <div class="lab">
-            <p class="bp">This lab demonstrates a reflected XSS vulnerability. The page reflects back user input without proper escaping. Try the following:</p>
+            <p class="bp">This lab demonstrates reflected XSS. The page reflects user input back into the HTML; it now escapes that input. Try the following:</p>
             
             <div class="section">
                 <h5>Steps to Try:</h5>
                 <ol>
                     <li>First enter a valid company name like "Facebook" to see normal behavior</li>
                     <li>Try entering an HTML tag: <code>&lt;h4&gt;Hello&lt;/h4&gt;</code></li>
-                    <li>Notice how your input gets rendered as actual HTML</li>
-                    <li>Can you make it execute JavaScript using <code>&lt;script&gt;</code> tags?</li>
+                    <li>Notice how your input is shown as text instead of being rendered as HTML</li>
+                    <li>Read below why the original version of this page let <code>&lt;script&gt;</code> tags run</li>
                 </ol>
             </div>
 
             <div class="section">
                 <h5>Vulnerability Details</h5>
                 <p class="bp">
-                    The vulnerability exists because user input is being reflected back with the <code>safe</code> filter in the template:
-                    <pre><code>&lt;h3&gt;The company '{{query|safe}}' You searched for is not Part of FAANG&lt;/h3&gt;</code></pre>
-                    This means any HTML or JavaScript in the input will be executed by the browser instead of being escaped.
+                    The original page reflected user input with the <code>safe</code> filter, which turns off escaping:
+                    <pre><code>&lt;h3&gt;The company '{% raw %}{{query|safe}}{% endraw %}' You searched for is not Part of FAANG&lt;/h3&gt;</code></pre>
+                    With <code>safe</code>, any HTML or JavaScript in the input is executed by the browser. Removing it lets the template escape the input.
                 </p>
             </div>
         </div>
